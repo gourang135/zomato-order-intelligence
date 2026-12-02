@@ -1,0 +1,27 @@
+# --- Excluded on purpose by the project spec ---
+# Written by the API at runtime; not committed.
+logs/predictions.jsonl
+# Persisted Chroma collection; rebuilt by scripts/partD_build_index.py.
+chroma_store/
+
+# --- Text-only rule: no notebooks, no plots, no binary documents ---
+*.ipynb
+.ipynb_checkpoints/
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.svg
+*.pdf
+
+# --- Python build and cache files ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+
+# --- Editor settings ---
+.vscode/
+.idea/
