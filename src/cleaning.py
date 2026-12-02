@@ -10,6 +10,7 @@ report shows exactly where each step acts.
 """
 import numpy as np
 import pandas as pd
+from sklearn.model_selection import train_test_split
 
 RAW_ORDERS_PATH = "data/orders.csv"
 
@@ -27,6 +28,11 @@ DAY_FIRST = "%d/%m/%Y %H:%M"   # for example 26/03/2026 13:53
 EXPECTED_CITIES = {"Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune"}
 TS_START = pd.Timestamp("2026-01-01 00:00")
 TS_END = pd.Timestamp("2026-04-30 23:59")
+
+# Task 4: the column checked for outliers, and how each column with gaps is filled in.
+OUTLIER_COL = "order_value_inr"
+MEDIAN_COLS = ["distance_km", "prep_time_min", "rider_load"]  # filled with the training median
+MODE_COLS = ["weather"]                                       # filled with the training mode
 
 
 def load_raw_orders(path: str = RAW_ORDERS_PATH) -> pd.DataFrame:
@@ -130,14 +136,15 @@ def clean_orders(df: pd.DataFrame, log: list | None = None) -> pd.DataFrame:
         ("3. Correct types", correct_types),
         ("4. Remove impossible values", remove_impossible_values),
     ]
-    _record(log, "0. Raw file", df)
+    log_step(log, "0. Raw file", df)
     for step_name, step in steps:
         df = step(df)
-        _record(log, step_name, df)
+        log_step(log, step_name, df)
     return df
 
 
-def _record(log: list | None, step_name: str, df: pd.DataFrame) -> None:
+def log_step(log: list | None, step_name: str, df: pd.DataFrame) -> None:
+    """Append one row (step name, row count, missing cells) to the cleaning log, if one is kept."""
     if log is not None:
         log.append({"Step": step_name, "Rows": len(df), "Missing cells": count_missing(df)})
 
@@ -170,3 +177,60 @@ def check_clean_orders(df: pd.DataFrame) -> None:
 
     # Rule 6: order_value_inr is a numeric column.
     assert pd.api.types.is_numeric_dtype(df["order_value_inr"]), "order_value_inr is not numeric"
+
+
+# ---------- task 4: split, outlier flags and imputation ----------
+# Every number below (fences, medians, mode) is learned from the TRAINING set only and then
+# applied unchanged to both sets. The test set never influences any of them.
+
+def split_orders(df: pd.DataFrame, seed: int = 42, test_size: float = 0.2):
+    """Split into training and test sets, stratified on cancelled.
+
+    Stratifying keeps the cancellation rate (about 6.5 percent) the same in both sets, so the
+    rare cancelled orders are not by chance over- or under-represented in the test set.
+    """
+    train, test = train_test_split(df, test_size=test_size, random_state=seed,
+                                   stratify=df["cancelled"])
+    return train.reset_index(drop=True), test.reset_index(drop=True)
+
+
+def value_fences(train: pd.DataFrame) -> dict:
+    """The interquartile-range (IQR) fences for order_value_inr, from the training set only."""
+    q1, q3 = train[OUTLIER_COL].quantile([0.25, 0.75])
+    iqr = q3 - q1
+    return {"Q1": float(q1), "Q3": float(q3), "IQR": float(iqr),
+            "Lower fence": float(q1 - 1.5 * iqr), "Upper fence": float(q3 + 1.5 * iqr)}
+
+
+def flag_outliers(train: pd.DataFrame, test: pd.DataFrame):
+    """Add is_value_outlier: 1 where order_value_inr lies outside the training-set fences.
+
+    The flagged rows are kept exactly as they are (not removed and not capped): the very
+    large baskets are real orders, and Part C needs them for anomaly detection.
+    """
+    fences = value_fences(train)
+
+    def add_flag(df):
+        df = df.copy()
+        outside = (df[OUTLIER_COL] < fences["Lower fence"]) | (df[OUTLIER_COL] > fences["Upper fence"])
+        df["is_value_outlier"] = outside.astype(int)
+        return df
+
+    return add_flag(train), add_flag(test)
+
+
+def imputation_values(train: pd.DataFrame) -> dict:
+    """The fill-in value for each column with gaps, from the training set only:
+    the median for the numeric columns and the most common value (mode) for weather."""
+    values = {col: float(train[col].median()) for col in MEDIAN_COLS}
+    values.update({col: train[col].mode()[0] for col in MODE_COLS})
+    return values
+
+
+def impute_train_test(train: pd.DataFrame, test: pd.DataFrame):
+    """Fill the gaps in both sets with the training-set values, then check none are left."""
+    values = imputation_values(train)
+    train, test = train.fillna(values), test.fillna(values)
+    assert train.isna().sum().sum() == 0, "training set still has missing values"
+    assert test.isna().sum().sum() == 0, "test set still has missing values"
+    return train, test
