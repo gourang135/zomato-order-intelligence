@@ -28,6 +28,8 @@ def main() -> None:
     print("Cleaning log")
     print(log_table.to_string(index=False))
     reporting.write_section(REPORT, "cleaning_log", reporting.to_markdown(log_table))
+    print(f"Types after step 3: order_value_inr is {orders['order_value_inr'].dtype}, "
+          f"order_ts is {orders['order_ts'].dtype}")
 
 
 if __name__ == "__main__":

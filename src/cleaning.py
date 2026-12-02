@@ -8,12 +8,20 @@ clean_orders() applies the four cleaning steps in the order the brief fixes:
 After each step it records the row count and the number of missing cells, so the audit
 report shows exactly where each step acts.
 """
+import numpy as np
 import pandas as pd
 
 RAW_ORDERS_PATH = "data/orders.csv"
 
 # The four columns whose missing cells the cleaning log counts.
 MISSING_COLS = ["distance_km", "prep_time_min", "rider_load", "weather"]
+
+# Columns stored as text in the raw file (step 2 strips stray spaces from all of them).
+TEXT_COLS = ["order_ts", "city", "order_value_inr", "weather", "payment_mode"]
+
+# The two shapes order_ts is stored in. Each is parsed with its own explicit format (step 3).
+YEAR_FIRST = "%Y-%m-%d %H:%M"  # for example 2026-02-08 15:11
+DAY_FIRST = "%d/%m/%Y %H:%M"   # for example 26/03/2026 13:53
 
 
 def load_raw_orders(path: str = RAW_ORDERS_PATH) -> pd.DataFrame:
@@ -38,6 +46,58 @@ def remove_duplicates(df: pd.DataFrame) -> pd.DataFrame:
     return df.drop_duplicates(keep="first").reset_index(drop=True)
 
 
+def standardise_city(city: pd.Series) -> pd.Series:
+    """Tidy city names: remove stray spaces, fix capitals, use the spelling Bengaluru."""
+    city = city.str.strip()
+    city = city.str.title()
+    city = city.replace("Bangalore", "Bengaluru")
+    return city
+
+
+def standardise_strings(df: pd.DataFrame) -> pd.DataFrame:
+    """Cleaning step 2: strip stray spaces from every text column, tidy the city names,
+    and turn the text "NA" in weather into a real missing value."""
+    df = df.copy()
+    for col in TEXT_COLS:
+        df[col] = df[col].str.strip()
+    df["city"] = standardise_city(df["city"])
+    df["weather"] = df["weather"].replace("NA", np.nan)
+    return df
+
+
+def parse_order_value(value: pd.Series) -> pd.Series:
+    """Turn text such as "INR 1,240" (or plain "1240.0") into the number 1240.0.
+
+    pd.to_numeric raises an error on anything it still cannot read, so a new kind of dirt
+    fails loudly instead of quietly becoming a missing value.
+    """
+    digits = value.str.replace("INR", "", regex=False).str.replace(",", "", regex=False)
+    return pd.to_numeric(digits.str.strip()).astype(float)
+
+
+def parse_order_ts(ts: pd.Series) -> pd.Series:
+    """Parse order times stored in two formats, each with its own explicit format string.
+
+    Every string is first sorted into one of the two formats by its shape (a regular
+    expression), then each group is parsed with exactly one format. A day can therefore
+    never be read as a month. A string in neither shape stays missing (NaT), and the checks
+    after cleaning then fail loudly on it.
+    """
+    is_year_first = ts.str.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+    is_day_first = ts.str.fullmatch(r"\d{2}/\d{2}/\d{4} \d{2}:\d{2}")
+    year_first = pd.to_datetime(ts.where(is_year_first), format=YEAR_FIRST)
+    day_first = pd.to_datetime(ts.where(is_day_first), format=DAY_FIRST)
+    return year_first.fillna(day_first)
+
+
+def correct_types(df: pd.DataFrame) -> pd.DataFrame:
+    """Cleaning step 3: order_value_inr becomes a float and order_ts a datetime."""
+    df = df.copy()
+    df["order_value_inr"] = parse_order_value(df["order_value_inr"])
+    df["order_ts"] = parse_order_ts(df["order_ts"])
+    return df
+
+
 # ---------- running the steps in order ----------
 
 def clean_orders(df: pd.DataFrame, log: list | None = None) -> pd.DataFrame:
@@ -48,7 +108,9 @@ def clean_orders(df: pd.DataFrame, log: list | None = None) -> pd.DataFrame:
     """
     steps = [
         ("1. Remove exact duplicate rows", remove_duplicates),
-        # Steps 2 to 4 are added in the next phases.
+        ("2. Standardise strings", standardise_strings),
+        ("3. Correct types", correct_types),
+        # Step 4 is added in the next phase.
     ]
     _record(log, "0. Raw file", df)
     for step_name, step in steps:

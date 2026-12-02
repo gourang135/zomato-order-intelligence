@@ -17,6 +17,8 @@ missing values across `distance_km`, `prep_time_min`, `rider_load` and `weather`
 |---|---|---|
 | 0. Raw file | 12,400 | 1,245 |
 | 1. Remove exact duplicate rows | 12,000 | 1,200 |
+| 2. Standardise strings | 12,000 | 1,440 |
+| 3. Correct types | 12,000 | 1,440 |
 <!-- END generated:cleaning_log -->
 
 ## 2. Checks after cleaning
