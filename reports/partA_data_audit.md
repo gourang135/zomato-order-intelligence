@@ -105,11 +105,72 @@ are saved as `data/train_imputed.csv` and `data/test_imputed.csv`.
 
 ## 4. Delivery time and cancellations by city and weather
 
-_Filled in Phase 5._
+The imputed training set (`data/train_imputed.csv`) is joined to `restaurants.csv` on
+`restaurant_id`, then to `customers.csv` on `customer_id`, both as left joins. The indicator
+columns `_merge_restaurant` and `_merge_customer` record whether each order found a match; the
+script asserts that none is `left_only`. The customer's own city is compared with the order's
+cleaned city (they agree in every row) and then dropped, so no duplicate city column remains.
+
+### 4.1 Merge check
+
+<!-- BEGIN generated:merge_check -->
+| Indicator | both (matched) | left_only (unmatched) |
+|---|---|---|
+| _merge_restaurant | 9,568 | 0 |
+| _merge_customer | 9,568 | 0 |
+<!-- END generated:merge_check -->
+
+### 4.2 By city and weather
+
+<!-- BEGIN generated:city_weather_summary -->
+| City | Weather | Mean delivery time (min) | Orders | Cancellation rate |
+|---|---|---|---|---|
+| Bengaluru | clear | 51.6830 | 1,332 | 0.0593 |
+| Bengaluru | rain | 57.9879 | 420 | 0.0524 |
+| Bengaluru | heavy_rain | 65.6164 | 140 | 0.1643 |
+| Delhi | clear | 51.3877 | 1,304 | 0.0521 |
+| Delhi | rain | 57.2132 | 409 | 0.0465 |
+| Delhi | heavy_rain | 64.7141 | 149 | 0.1342 |
+| Hyderabad | clear | 51.4180 | 1,249 | 0.0568 |
+| Hyderabad | rain | 56.6504 | 365 | 0.0630 |
+| Hyderabad | heavy_rain | 65.8387 | 119 | 0.1176 |
+| Mumbai | clear | 51.4955 | 1,502 | 0.0732 |
+| Mumbai | rain | 58.1499 | 431 | 0.0742 |
+| Mumbai | heavy_rain | 64.6113 | 186 | 0.1344 |
+| Pune | clear | 51.6214 | 1,372 | 0.0510 |
+| Pune | rain | 57.2152 | 428 | 0.0561 |
+| Pune | heavy_rain | 67.6938 | 162 | 0.1605 |
+<!-- END generated:city_weather_summary -->
+
+### 4.3 Share of late deliveries (above 60 minutes) by city
+
+<!-- BEGIN generated:late_share -->
+| City | Orders | Late (> 60 min), % |
+|---|---|---|
+| Bengaluru | 1,892 | 30.29 |
+| Delhi | 1,862 | 30.72 |
+| Hyderabad | 1,733 | 29.20 |
+| Mumbai | 2,119 | 30.11 |
+| Pune | 1,962 | 30.02 |
+<!-- END generated:late_share -->
 
 ## 5. NumPy cross-check
 
-_Filled in Phase 5._
+The same two summaries are recomputed from three NumPy arrays (`delivery_time_min`, `city`,
+`weather`) of the same imputed training set, using Boolean masks and sums along an axis, with
+no loop over rows. The script asserts that both agree with the pandas tables to within 1e-6.
+
+<!-- BEGIN generated:numpy_check -->
+| City | clear | rain | heavy_rain |
+|---|---|---|---|
+| Bengaluru | 51.68 | 57.99 | 65.62 |
+| Delhi | 51.39 | 57.21 | 64.71 |
+| Hyderabad | 51.42 | 56.65 | 65.84 |
+| Mumbai | 51.50 | 58.15 | 64.61 |
+| Pune | 51.62 | 57.22 | 67.69 |
+
+Maximum absolute difference between NumPy and pandas: per-city late share **3.55e-15**, 5 x 3 mean-delivery matrix **1.07e-13**. Both are within the 1e-6 tolerance.
+<!-- END generated:numpy_check -->
 
 ## 6. Exploratory analysis (training set only)
 

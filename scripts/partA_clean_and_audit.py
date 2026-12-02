@@ -10,12 +10,13 @@ After the split, every statistic is learned from the training set only.
 import numpy as np
 import pandas as pd
 
-from src import cleaning, reporting
+from src import analysis, cleaning, reporting
 
 SEED = 42
 REPORT = "reports/partA_data_audit.md"
 TRAIN_PATH, TEST_PATH = "data/train.csv", "data/test.csv"
 TRAIN_IMPUTED_PATH, TEST_IMPUTED_PATH = "data/train_imputed.csv", "data/test_imputed.csv"
+RESTAURANTS_PATH, CUSTOMERS_PATH = "data/restaurants.csv", "data/customers.csv"
 
 np.random.seed(SEED)
 
@@ -107,10 +108,82 @@ def split_flag_impute(orders: pd.DataFrame, log: list) -> pd.DataFrame:
     return train_imputed
 
 
+def merge_and_summarise(train_imputed: pd.DataFrame):
+    """Task 5: join the imputed training orders to restaurants and customers, then summarise."""
+    restaurants = pd.read_csv(RESTAURANTS_PATH)
+    customers = pd.read_csv(CUSTOMERS_PATH)
+    merged = analysis.merge_with_lookups(train_imputed, restaurants, customers)
+
+    merge_table = pd.DataFrame([
+        {"Indicator": col,
+         "both (matched)": int((merged[col] == "both").sum()),
+         "left_only (unmatched)": int((merged[col] == "left_only").sum())}
+        for col in ["_merge_restaurant", "_merge_customer"]
+    ])
+    print("\nMerge check (left joins on the imputed training set)")
+    print(merge_table.to_string(index=False))
+    print(f"Merged table: {merged.shape[0]:,} rows, {merged.shape[1]} columns; "
+          "order city matches customer city in every row")
+
+    summary = analysis.city_weather_summary(merged)
+    late = analysis.late_share_by_city(merged)
+    late_table = pd.DataFrame({
+        "City": analysis.CITIES,
+        "Orders": merged["city"].value_counts().reindex(analysis.CITIES).to_numpy(),
+        f"Late (> {analysis.LATE_MIN} min), %": late.to_numpy(),
+    })
+    print("\nMean delivery time, orders and cancellation rate by city and weather (pandas)")
+    print(summary.to_string(index=False))
+    print(f"\nShare of orders with delivery_time_min above {analysis.LATE_MIN} (pandas)")
+    print(late_table.to_string(index=False))
+
+    summary_out = summary.rename(columns={
+        "city": "City", "weather": "Weather", "mean_delivery_min": "Mean delivery time (min)",
+        "orders": "Orders", "cancellation_rate": "Cancellation rate"})
+    reporting.write_section(REPORT, "merge_check", reporting.to_markdown(merge_table))
+    reporting.write_section(REPORT, "city_weather_summary", reporting.to_markdown(summary_out))
+    reporting.write_section(REPORT, "late_share", reporting.to_markdown(late_table, decimals=2))
+    return summary, late
+
+
+def numpy_cross_check(train_imputed: pd.DataFrame, summary: pd.DataFrame,
+                      late: pd.Series) -> None:
+    """Task 6: recompute both task 5 tables with NumPy and check they agree within 1e-6."""
+    delivery = train_imputed["delivery_time_min"].to_numpy(dtype=float)
+    city = train_imputed["city"].to_numpy(dtype=str)
+    weather = train_imputed["weather"].to_numpy(dtype=str)
+
+    np_late = analysis.numpy_late_share(delivery, city)
+    np_matrix = analysis.numpy_mean_matrix(delivery, city, weather)
+
+    pd_matrix = (summary.pivot(index="city", columns="weather", values="mean_delivery_min")
+                 .reindex(index=analysis.CITIES, columns=analysis.WEATHERS).to_numpy())
+    diff_late = float(np.abs(np_late - late.to_numpy()).max())
+    diff_matrix = float(np.abs(np_matrix - pd_matrix).max())
+    assert diff_late <= 1e-6, f"late-share tables disagree by {diff_late}"
+    assert diff_matrix <= 1e-6, f"mean-delivery matrices disagree by {diff_matrix}"
+
+    matrix_table = pd.DataFrame(np_matrix, columns=analysis.WEATHERS)
+    matrix_table.insert(0, "City", analysis.CITIES)
+    print("\n5 x 3 matrix of mean delivery time, city by weather (NumPy)")
+    print(matrix_table.round(2).to_string(index=False))
+    print(f"NumPy vs pandas, maximum absolute difference: late share {diff_late:.2e}, "
+          f"mean-delivery matrix {diff_matrix:.2e} (both within 1e-6)")
+
+    reporting.write_section(
+        REPORT, "numpy_check",
+        reporting.to_markdown(matrix_table, decimals=2)
+        + f"\n\nMaximum absolute difference between NumPy and pandas: per-city late share "
+          f"**{diff_late:.2e}**, 5 x 3 mean-delivery matrix **{diff_matrix:.2e}**. "
+          "Both are within the 1e-6 tolerance.")
+
+
 def main() -> None:
     log = []
     orders = clean_and_check(log)
     train_imputed = split_flag_impute(orders, log)
+    summary, late = merge_and_summarise(train_imputed)
+    numpy_cross_check(train_imputed, summary, late)
 
     log_table = pd.DataFrame(log)
     print("\nCleaning log")
