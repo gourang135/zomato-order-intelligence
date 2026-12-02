@@ -23,6 +23,11 @@ TEXT_COLS = ["order_ts", "city", "order_value_inr", "weather", "payment_mode"]
 YEAR_FIRST = "%Y-%m-%d %H:%M"  # for example 2026-02-08 15:11
 DAY_FIRST = "%d/%m/%Y %H:%M"   # for example 26/03/2026 13:53
 
+# What a clean table must look like (used by check_clean_orders).
+EXPECTED_CITIES = {"Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune"}
+TS_START = pd.Timestamp("2026-01-01 00:00")
+TS_END = pd.Timestamp("2026-04-30 23:59")
+
 
 def load_raw_orders(path: str = RAW_ORDERS_PATH) -> pd.DataFrame:
     """Load the raw orders file without letting pandas decide what counts as missing.
@@ -98,6 +103,19 @@ def correct_types(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def remove_impossible_values(df: pd.DataFrame) -> pd.DataFrame:
+    """Cleaning step 4: drop orders with fewer than one item or a distance that is not positive.
+
+    These match the checks after cleaning exactly (items at least 1, distance positive). On
+    this file they remove the 25 zero-item orders and the 15 orders with distance -1.
+    A *missing* distance is unknown, not impossible, so those rows stay (comparing a missing
+    value with 0 gives False); they are filled in after the split. Nothing else in items or
+    order_value_inr is touched: the very large baskets are real orders that Part C needs.
+    """
+    impossible = (df["items"] < 1) | (df["distance_km"] <= 0)
+    return df[~impossible].reset_index(drop=True)
+
+
 # ---------- running the steps in order ----------
 
 def clean_orders(df: pd.DataFrame, log: list | None = None) -> pd.DataFrame:
@@ -110,7 +128,7 @@ def clean_orders(df: pd.DataFrame, log: list | None = None) -> pd.DataFrame:
         ("1. Remove exact duplicate rows", remove_duplicates),
         ("2. Standardise strings", standardise_strings),
         ("3. Correct types", correct_types),
-        # Step 4 is added in the next phase.
+        ("4. Remove impossible values", remove_impossible_values),
     ]
     _record(log, "0. Raw file", df)
     for step_name, step in steps:
@@ -122,3 +140,33 @@ def clean_orders(df: pd.DataFrame, log: list | None = None) -> pd.DataFrame:
 def _record(log: list | None, step_name: str, df: pd.DataFrame) -> None:
     if log is not None:
         log.append({"Step": step_name, "Rows": len(df), "Missing cells": count_missing(df)})
+
+
+# ---------- checks after cleaning ----------
+
+def check_clean_orders(df: pd.DataFrame) -> None:
+    """Fail loudly (AssertionError) if the cleaned orders break any rule.
+
+    Each rule is one plain assert statement: if the condition is False, Python stops the
+    script and prints the message after the comma.
+    """
+    # Every order has at least one item.
+    assert (df["items"] >= 1).all(), "some orders have fewer than 1 item"
+
+    # Rule 1: there are no duplicate rows.
+    assert not df.duplicated().any(), "there are duplicate rows"
+
+    # Rule 2: city has exactly the five values in EXPECTED_CITIES (nothing missing, nothing extra).
+    assert set(df["city"].unique()) == EXPECTED_CITIES, "city has values other than the five cities"
+
+    # Rule 3: distance_km is positive wherever it is present (ignore the missing values).
+    assert (df["distance_km"].dropna() > 0).all(), "some distances are zero or negative"
+
+    # Rule 4: every order_ts was parsed (no missing dates).
+    assert df["order_ts"].notna().all(), "some order times could not be parsed"
+
+    # Rule 5: every order_ts is between TS_START and TS_END, both ends included.
+    assert df["order_ts"].between(TS_START, TS_END).all(), "some order times are outside Jan-Apr 2026"
+
+    # Rule 6: order_value_inr is a numeric column.
+    assert pd.api.types.is_numeric_dtype(df["order_value_inr"]), "order_value_inr is not numeric"

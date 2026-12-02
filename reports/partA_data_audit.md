@@ -19,11 +19,25 @@ missing values across `distance_km`, `prep_time_min`, `rider_load` and `weather`
 | 1. Remove exact duplicate rows | 12,000 | 1,200 |
 | 2. Standardise strings | 12,000 | 1,440 |
 | 3. Correct types | 12,000 | 1,440 |
+| 4. Remove impossible values | 11,960 | 1,437 |
 <!-- END generated:cleaning_log -->
 
 ## 2. Checks after cleaning
 
-_Filled in Phase 3._
+`check_clean_orders()` in `src/cleaning.py` runs straight after cleaning. Each rule is a plain
+`assert` statement, so any broken rule stops the script with an error instead of producing
+files and reports from bad data. The rules:
+
+- every order has at least one item;
+- there are no duplicate rows;
+- `city` has exactly the five values Bengaluru, Mumbai, Delhi, Hyderabad and Pune;
+- `distance_km` is positive wherever it is present;
+- every `order_ts` was parsed, and lies between 2026-01-01 00:00 and 2026-04-30 23:59 inclusive;
+- `order_value_inr` is numeric.
+
+<!-- BEGIN generated:checks_after_cleaning -->
+Result: every check passed. Cleaned row count: **11,960**.
+<!-- END generated:checks_after_cleaning -->
 
 ## 3. Train/test split, outlier flags and imputation
 

@@ -31,6 +31,14 @@ def main() -> None:
     print(f"Types after step 3: order_value_inr is {orders['order_value_inr'].dtype}, "
           f"order_ts is {orders['order_ts'].dtype}")
 
+    # ---------- Task 3: checks after cleaning (an AssertionError stops the script) ----------
+    cleaning.check_clean_orders(orders)
+    print("All checks after cleaning passed.")
+    print(f"Cleaned row count: {len(orders):,}")
+    reporting.write_section(
+        REPORT, "checks_after_cleaning",
+        f"Result: every check passed. Cleaned row count: **{len(orders):,}**.")
+
 
 if __name__ == "__main__":
     main()
