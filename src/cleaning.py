@@ -234,3 +234,63 @@ def impute_train_test(train: pd.DataFrame, test: pd.DataFrame):
     assert train.isna().sum().sum() == 0, "training set still has missing values"
     assert test.isna().sum().sum() == 0, "test set still has missing values"
     return train, test
+
+
+# ---------- task 7: data-quality audit of the raw file ----------
+
+def data_quality_table(raw: pd.DataFrame) -> pd.DataFrame:
+    """One row per data-quality dimension: the defect found, the rows affected, the fixing step.
+
+    Duplicates are counted in the raw file. Every other defect is counted once per order, on
+    the 12,000 unique rows left after step 1. These counts describe the cleaning of the whole
+    file (cleaning happens before the split); they are not used to fit anything.
+    """
+    n_duplicates = int(raw.duplicated().sum())
+    df = remove_duplicates(raw)
+
+    # Accuracy: values that cannot be true.
+    n_no_items = int((df["items"] < 1).sum())
+    n_bad_distance = int((df["distance_km"] <= 0).sum())
+
+    # Completeness: blank numeric cells, and missing weather disguised as the text "NA".
+    numeric_gaps = df[MEDIAN_COLS].isna()
+    n_gap_rows, n_gap_cells = int(numeric_gaps.any(axis=1).sum()), int(numeric_gaps.sum().sum())
+    n_text_na = int((df["weather"].str.strip() == "NA").sum())
+
+    # Consistency: the same information written in different ways.
+    ts = df["order_ts"].str.strip()
+    n_day_first = int(ts.str.fullmatch(r"\d{2}/\d{2}/\d{4} \d{2}:\d{2}").sum())
+    n_city_variants = int((df["city"] != standardise_city(df["city"])).sum())
+    n_value_text = int(df["order_value_inr"].str.contains("INR", regex=False).sum())
+
+    # Timeliness: timestamps outside the stated window (which includes any future date).
+    # An unparseable date also counts here, because between() is False for a missing value.
+    n_outside = int((~parse_order_ts(ts).between(TS_START, TS_END)).sum())
+
+    return pd.DataFrame([
+        {"Dimension": "Accuracy",
+         "Defect found in this dataset": "Exact duplicate rows (an order recorded twice); "
+                                         "orders with 0 items; orders with distance -1 km",
+         "Rows affected": f"{n_duplicates:,} duplicates; {n_no_items:,} zero-item; "
+                          f"{n_bad_distance:,} negative distance",
+         "Fixed by": "Step 1 (remove duplicates); step 4 (remove impossible values)"},
+        {"Dimension": "Completeness",
+         "Defect found in this dataset": "Blank distance_km, prep_time_min or rider_load; "
+                                         "missing weather stored as the text NA",
+         "Rows affected": f"{n_gap_rows:,} rows ({n_gap_cells:,} blank cells); "
+                          f"{n_text_na:,} rows with weather NA",
+         "Fixed by": "Step 2 turns NA into a real missing value; the gaps are then filled by "
+                     "training-set imputation (task 4)"},
+        {"Dimension": "Consistency",
+         "Defect found in this dataset": "order_ts in two formats (day-first and year-first); "
+                                         "city in mixed case, with stray spaces or spelled "
+                                         "Bangalore; order_value_inr stored as text (INR 1,240)",
+         "Rows affected": f"{n_day_first:,} day-first dates; {n_city_variants:,} city variants; "
+                          f"{n_value_text:,} values as text",
+         "Fixed by": "Step 3 (dates and values); step 2 (city)"},
+        {"Dimension": "Timeliness",
+         "Defect found in this dataset": "Timestamps outside 2026-01-01 00:00 to "
+                                         "2026-04-30 23:59, including any future date",
+         "Rows affected": "none found, 0 rows" if n_outside == 0 else f"{n_outside:,}",
+         "Fixed by": "No fix needed; confirmed by the checks after cleaning (task 3)"},
+    ])

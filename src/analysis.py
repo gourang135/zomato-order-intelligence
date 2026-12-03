@@ -13,6 +13,20 @@ CITIES = ["Bengaluru", "Delhi", "Hyderabad", "Mumbai", "Pune"]
 WEATHERS = ["clear", "rain", "heavy_rain"]
 LATE_MIN = 60  # a delivery taking longer than this many minutes counts as late
 
+# Task 7: candidate features for "most correlated with delivery_time_min", in three groups.
+ORDER_FEATURES = ["distance_km", "prep_time_min", "rider_load", "items", "order_value_inr",
+                  "promo_used"]                                         # group A
+LOOKUP_FEATURES = ["rating", "avg_prep_min", "price_tier", "monthly_orders",
+                   "avg_order_value_inr", "promo_share", "late_night_share"]  # group B
+ENCODED_FEATURES = ["weather_severity", "is_rain", "is_heavy_rain", "hour",
+                    "is_peak_19_21"]                                          # group C
+
+# Decision D1 (docs/decisions.md): the top three come from the order's own numeric columns
+# plus weather as a severity score, measured before imputation. Every other candidate is still
+# listed in the report, so nothing is hidden.
+TOP3_CANDIDATES = ORDER_FEATURES + ["weather_severity"]
+WEATHER_SEVERITY = {"clear": 0, "rain": 1, "heavy_rain": 2}
+
 
 # ---------- task 5: merge, then summarise with pandas ----------
 
@@ -83,3 +97,53 @@ def numpy_mean_matrix(delivery: np.ndarray, city: np.ndarray,
     totals = (in_cell * delivery[:, None, None]).sum(axis=0)  # shape (5, 3)
     counts = in_cell.sum(axis=0)                              # shape (5, 3)
     return totals / counts
+
+
+# ---------- task 7: exploratory analysis on the training set ----------
+
+def skewness_table(train: pd.DataFrame,
+                   cols=("delivery_time_min", "order_value_inr")) -> pd.DataFrame:
+    """Skewness of each column before and after a log transform.
+
+    np.log1p(x) is log(1 + x): safe even if a value were 0, and practically the same as log(x)
+    for values this large. Skewness 0 means symmetric; above 0 means a long right tail.
+    """
+    return pd.DataFrame([
+        {"Column": col,
+         "Skewness": float(train[col].skew()),
+         "Skewness after log(1 + x)": float(np.log1p(train[col]).skew())}
+        for col in cols
+    ])
+
+
+def add_encoded_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Group C candidates: weather turned into numbers, and the hour the order was placed.
+
+    weather_severity puts the three weather types in order (clear 0, rain 1, heavy rain 2), so
+    one column carries all of the weather. is_rain and is_heavy_rain are 0/1 flags. A missing
+    weather stays missing in all three (it is not counted as 0).
+    """
+    df = df.copy()
+    hour = pd.to_datetime(df["order_ts"]).dt.hour
+    df["hour"] = hour
+    df["is_peak_19_21"] = hour.between(19, 21).astype(int)
+    df["weather_severity"] = df["weather"].map(WEATHER_SEVERITY)
+    for weather in ["rain", "heavy_rain"]:
+        df[f"is_{weather}"] = (df["weather"] == weather).astype(float).where(df["weather"].notna())
+    return df
+
+
+def correlations_with_delivery(df: pd.DataFrame) -> pd.DataFrame:
+    """Pearson correlation of every candidate column with delivery_time_min, strongest first.
+
+    pandas' corr() leaves out rows where either value is missing, so on data that has not
+    been imputed each correlation uses only the real, observed values.
+    """
+    groups = [("A: the order's own column", ORDER_FEATURES),
+              ("B: joined restaurant or customer column", LOOKUP_FEATURES),
+              ("C: encoded or derived column", ENCODED_FEATURES)]
+    table = pd.DataFrame([
+        {"Candidate": col, "Group": group, "r": float(df[col].corr(df["delivery_time_min"]))}
+        for group, cols in groups for col in cols
+    ])
+    return table.sort_values("r", key=abs, ascending=False).reset_index(drop=True)

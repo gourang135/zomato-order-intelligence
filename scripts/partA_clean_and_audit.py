@@ -36,10 +36,11 @@ def clean_and_check(log: list) -> pd.DataFrame:
     return orders
 
 
-def split_flag_impute(orders: pd.DataFrame, log: list) -> pd.DataFrame:
-    """Task 4: split 80/20, flag value outliers, impute. Returns the imputed training set.
+def split_flag_impute(orders: pd.DataFrame, log: list):
+    """Task 4: split 80/20, flag value outliers, impute.
 
-    Fences, medians and the mode are all learned from the training set only.
+    Returns the training set before and after imputation (the test set is saved to disk and
+    not used again in Part A). Fences, medians and the mode are learned from training only.
     """
     # (1) Split, stratified on cancelled.
     train, test = cleaning.split_orders(orders, seed=SEED)
@@ -105,13 +106,12 @@ def split_flag_impute(orders: pd.DataFrame, log: list) -> pd.DataFrame:
         REPORT, "outlier_flags",
         reporting.to_markdown(fence_table, decimals=2) + "\n\n" + reporting.to_markdown(flag_table))
     reporting.write_section(REPORT, "imputation", reporting.to_markdown(impute_table))
-    return train_imputed
+    return train, train_imputed
 
 
-def merge_and_summarise(train_imputed: pd.DataFrame):
+def merge_and_summarise(train_imputed: pd.DataFrame, restaurants: pd.DataFrame,
+                        customers: pd.DataFrame):
     """Task 5: join the imputed training orders to restaurants and customers, then summarise."""
-    restaurants = pd.read_csv(RESTAURANTS_PATH)
-    customers = pd.read_csv(CUSTOMERS_PATH)
     merged = analysis.merge_with_lookups(train_imputed, restaurants, customers)
 
     merge_table = pd.DataFrame([
@@ -178,12 +178,56 @@ def numpy_cross_check(train_imputed: pd.DataFrame, summary: pd.DataFrame,
           "Both are within the 1e-6 tolerance.")
 
 
+def explore_training_set(train: pd.DataFrame, train_imputed: pd.DataFrame,
+                         restaurants: pd.DataFrame, customers: pd.DataFrame) -> None:
+    """Task 7: skewness, correlations with delivery time, and the data-quality table.
+
+    Skewness and correlations use the training set only (decision D1: before imputation).
+    """
+    # (1) Skewness before and after a log transform.
+    skew = analysis.skewness_table(train)
+    print("\nSkewness (training set)")
+    print(skew.to_string(index=False))
+
+    # (2) Correlation of every candidate with delivery time, before and after imputation.
+    before = analysis.correlations_with_delivery(
+        analysis.add_encoded_columns(analysis.merge_with_lookups(train, restaurants, customers)))
+    after = analysis.correlations_with_delivery(
+        analysis.add_encoded_columns(analysis.merge_with_lookups(train_imputed, restaurants, customers)))
+    corr = before.merge(after[["Candidate", "r"]], on="Candidate",
+                        suffixes=(" (before imputation)", " (imputed, for comparison)"))
+    top3 = corr[corr["Candidate"].isin(analysis.TOP3_CANDIDATES)].head(3).reset_index(drop=True)
+    top3.insert(0, "Rank", [1, 2, 3])
+    print("\nTop 3 features most correlated with delivery_time_min (decision D1: order columns "
+          "plus weather severity, before imputation)")
+    print(top3[["Rank", "Candidate", "r (before imputation)"]].to_string(index=False))
+    print("\nAll candidates")
+    print(corr.round(3).to_string(index=False))
+
+    # (3) Data-quality dimensions, counted on the raw file.
+    quality = cleaning.data_quality_table(cleaning.load_raw_orders())
+    print("\nData-quality dimensions")
+    print(quality[["Dimension", "Rows affected"]].to_string(index=False))
+
+    reporting.write_section(REPORT, "skewness", reporting.to_markdown(skew, decimals=3))
+    reporting.write_section(
+        REPORT, "top3_correlations",
+        reporting.to_markdown(top3[["Rank", "Candidate", "r (before imputation)",
+                                    "r (imputed, for comparison)"]], decimals=3))
+    reporting.write_section(REPORT, "all_correlations", reporting.to_markdown(corr, decimals=3))
+    reporting.write_section(REPORT, "data_quality", reporting.to_markdown(quality))
+
+
 def main() -> None:
+    restaurants = pd.read_csv(RESTAURANTS_PATH)
+    customers = pd.read_csv(CUSTOMERS_PATH)
+
     log = []
-    orders = clean_and_check(log)
-    train_imputed = split_flag_impute(orders, log)
-    summary, late = merge_and_summarise(train_imputed)
-    numpy_cross_check(train_imputed, summary, late)
+    orders = clean_and_check(log)                                # tasks 2 and 3
+    train, train_imputed = split_flag_impute(orders, log)        # task 4
+    summary, late = merge_and_summarise(train_imputed, restaurants, customers)  # task 5
+    numpy_cross_check(train_imputed, summary, late)              # task 6
+    explore_training_set(train, train_imputed, restaurants, customers)          # task 7
 
     log_table = pd.DataFrame(log)
     print("\nCleaning log")

@@ -174,11 +174,77 @@ Maximum absolute difference between NumPy and pandas: per-city late share **3.55
 
 ## 6. Exploratory analysis (training set only)
 
-_Filled in Phase 6._
+Everything in this section is computed on the training set (`data/train.csv`). The test set is
+not used.
+
+### 6.1 Skewness before and after a log transform
+
+Skewness 0 means a symmetric distribution; a positive value means a long tail to the right.
+The log transform used is log(1 + x) (`np.log1p`).
+
+<!-- BEGIN generated:skewness -->
+| Column | Skewness | Skewness after log(1 + x) |
+|---|---|---|
+| delivery_time_min | 0.717 | -0.073 |
+| order_value_inr | 10.578 | 0.674 |
+<!-- END generated:skewness -->
+
+### 6.2 Features most correlated with `delivery_time_min`
+
+Pearson correlation (r) with delivery time. Following decision D1 (`docs/decisions.md`), the
+top three are taken from the order's own numeric columns plus weather turned into a severity
+score (clear 0, rain 1, heavy rain 2), measured before imputation so that each correlation uses
+only real, observed values. The imputed value is shown for comparison.
+
+<!-- BEGIN generated:top3_correlations -->
+| Rank | Candidate | r (before imputation) | r (imputed, for comparison) |
+|---|---|---|---|
+| 1 | distance_km | 0.797 | 0.782 |
+| 2 | prep_time_min | 0.376 | 0.370 |
+| 3 | weather_severity | 0.291 | 0.288 |
+<!-- END generated:top3_correlations -->
+
+For transparency, every candidate considered, including the joined restaurant and customer
+columns (group B) and weather and time of day turned into numbers (group C):
+
+<!-- BEGIN generated:all_correlations -->
+| Candidate | Group | r (before imputation) | r (imputed, for comparison) |
+|---|---|---|---|
+| distance_km | A: the order's own column | 0.797 | 0.782 |
+| prep_time_min | A: the order's own column | 0.376 | 0.370 |
+| avg_prep_min | B: joined restaurant or customer column | 0.331 | 0.331 |
+| weather_severity | C: encoded or derived column | 0.291 | 0.288 |
+| is_heavy_rain | C: encoded or derived column | 0.239 | 0.237 |
+| rider_load | A: the order's own column | 0.194 | 0.191 |
+| is_peak_19_21 | C: encoded or derived column | 0.164 | 0.164 |
+| is_rain | C: encoded or derived column | 0.129 | 0.128 |
+| hour | C: encoded or derived column | 0.080 | 0.080 |
+| order_value_inr | A: the order's own column | 0.021 | 0.021 |
+| price_tier | B: joined restaurant or customer column | 0.018 | 0.018 |
+| items | A: the order's own column | 0.015 | 0.015 |
+| late_night_share | B: joined restaurant or customer column | 0.011 | 0.011 |
+| rating | B: joined restaurant or customer column | 0.011 | 0.011 |
+| promo_share | B: joined restaurant or customer column | -0.011 | -0.011 |
+| promo_used | A: the order's own column | -0.010 | -0.010 |
+| avg_order_value_inr | B: joined restaurant or customer column | 0.006 | 0.006 |
+| monthly_orders | B: joined restaurant or customer column | -0.001 | -0.001 |
+<!-- END generated:all_correlations -->
 
 ## 7. Data-quality dimensions
 
-_Filled in Phase 6._
+One row per dimension, with the concrete defect found in this dataset, how many rows it affects
+and the cleaning step that fixed it. Duplicates are counted in the raw file (12,400 rows); every
+other defect is counted once per order on the 12,000 unique rows. These counts describe the
+cleaning of the whole file, which happens before the split; they are not used to fit anything.
+
+<!-- BEGIN generated:data_quality -->
+| Dimension | Defect found in this dataset | Rows affected | Fixed by |
+|---|---|---|---|
+| Accuracy | Exact duplicate rows (an order recorded twice); orders with 0 items; orders with distance -1 km | 400 duplicates; 25 zero-item; 15 negative distance | Step 1 (remove duplicates); step 4 (remove impossible values) |
+| Completeness | Blank distance_km, prep_time_min or rider_load; missing weather stored as the text NA | 1,165 rows (1,200 blank cells); 240 rows with weather NA | Step 2 turns NA into a real missing value; the gaps are then filled by training-set imputation (task 4) |
+| Consistency | order_ts in two formats (day-first and year-first); city in mixed case, with stray spaces or spelled Bangalore; order_value_inr stored as text (INR 1,240) | 2,400 day-first dates; 1,438 city variants; 1,200 values as text | Step 3 (dates and values); step 2 (city) |
+| Timeliness | Timestamps outside 2026-01-01 00:00 to 2026-04-30 23:59, including any future date | none found, 0 rows | No fix needed; confirmed by the checks after cleaning (task 3) |
+<!-- END generated:data_quality -->
 
 ## 8. Hypothesis tests
 
