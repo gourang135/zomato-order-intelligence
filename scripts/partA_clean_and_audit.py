@@ -10,7 +10,7 @@ After the split, every statistic is learned from the training set only.
 import numpy as np
 import pandas as pd
 
-from src import analysis, cleaning, reporting
+from src import analysis, cleaning, hypothesis_tests, reporting
 
 SEED = 42
 REPORT = "reports/partA_data_audit.md"
@@ -218,6 +218,39 @@ def explore_training_set(train: pd.DataFrame, train_imputed: pd.DataFrame,
     reporting.write_section(REPORT, "data_quality", reporting.to_markdown(quality))
 
 
+def run_hypothesis_tests(train_imputed: pd.DataFrame) -> None:
+    """Task 8: the four hypothesis tests on the imputed training set (significance level 0.05)."""
+    tests = hypothesis_tests
+    normality, both_normal = tests.normality_check(train_imputed, seed=SEED)
+    test1 = tests.compare_clear_rain(train_imputed, both_normal)
+    test1_alternative = tests.clear_rain_on_samples(train_imputed, seed=SEED)
+    test2 = tests.compare_cities(train_imputed, both_normal)
+    observed, expected, test3 = tests.payment_vs_cancellation(train_imputed)
+    ci = tests.mean_confidence_interval(train_imputed["delivery_time_min"])
+
+    print("\nNormality check: Shapiro-Wilk on 500 random orders per weather group")
+    print(normality.to_string(index=False))
+    for title, table in [("Test 1: clear vs rain", test1), ("Test 2: five cities", test2),
+                         ("Test 3: payment mode vs cancelled", test3),
+                         ("Test 4: 95% confidence interval of mean delivery_time_min", ci)]:
+        print(f"\n{title}")
+        print(table.to_string(index=False))
+    print("\n" + test1_alternative)
+    print("\nTest 3 observed counts")
+    print(observed.to_string(index=False))
+    print("Test 3 expected counts if independent")
+    print(expected.round(2).to_string(index=False))
+
+    reporting.write_section(REPORT, "normality", reporting.to_markdown(normality))
+    reporting.write_section(REPORT, "test1",
+                            reporting.to_markdown(test1) + "\n\n" + test1_alternative)
+    reporting.write_section(REPORT, "test2", reporting.to_markdown(test2))
+    reporting.write_section(REPORT, "test3_observed", reporting.to_markdown(observed))
+    reporting.write_section(REPORT, "test3_expected", reporting.to_markdown(expected, decimals=2))
+    reporting.write_section(REPORT, "test3_result", reporting.to_markdown(test3))
+    reporting.write_section(REPORT, "test4_ci", reporting.to_markdown(ci))
+
+
 def main() -> None:
     restaurants = pd.read_csv(RESTAURANTS_PATH)
     customers = pd.read_csv(CUSTOMERS_PATH)
@@ -228,6 +261,7 @@ def main() -> None:
     summary, late = merge_and_summarise(train_imputed, restaurants, customers)  # task 5
     numpy_cross_check(train_imputed, summary, late)              # task 6
     explore_training_set(train, train_imputed, restaurants, customers)          # task 7
+    run_hypothesis_tests(train_imputed)                          # task 8
 
     log_table = pd.DataFrame(log)
     print("\nCleaning log")

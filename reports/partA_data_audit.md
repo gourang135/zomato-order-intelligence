@@ -248,4 +248,120 @@ cleaning of the whole file, which happens before the split; they are not used to
 
 ## 8. Hypothesis tests
 
-_Filled in Phase 7._
+All four tests run on the imputed training set (`data/train_imputed.csv`, 9,568 orders) at a
+significance level of 0.05. The test set is not used. One caveat applies to every weather
+comparison: the 193 training orders whose missing weather was filled with "clear" (section 3.3)
+sit in the clear group, although roughly 3 in 10 of them were probably rainy.
+
+### 8.1 Normality check
+
+Shapiro-Wilk test on a random sample of 500 orders (seed 42) from each of the clear and rain
+groups. H0: the delivery times follow a normal distribution.
+
+<!-- BEGIN generated:normality -->
+| Weather group | Sample size | Shapiro-Wilk W | p-value | Looks normal (p >= 0.05)? |
+|---|---|---|---|---|
+| clear | 500 | 0.9658 | 2.17e-09 | no |
+| rain | 500 | 0.9823 | 9.23e-06 | no |
+<!-- END generated:normality -->
+
+### 8.2 Test 1: delivery time in clear vs rain weather
+
+Following decision D2 (`docs/decisions.md`), the two groups are compared on the full training
+groups rather than on the two 500-order samples.
+
+<!-- BEGIN generated:test1 -->
+| Field | Value |
+|---|---|
+| H0 | Delivery times in clear and in rain weather come from the same distribution (neither group tends to be slower). |
+| H1 | Delivery times in one weather group tend to be longer than in the other. |
+| Test used | Mann-Whitney U test (two-sided) |
+| Why this test | At least one Shapiro-Wilk sample is not normal (p < 0.05), so the t-test's assumption fails and the rank-based Mann-Whitney U test is used. |
+| Orders compared (clear / rain) | 6,759 / 2,053 (full training groups) |
+| Mean delivery time, min (clear / rain) | 51.52 / 57.47 |
+| Median delivery time, min (clear / rain) | 49.70 / 55.50 |
+| Difference in means, min (rain minus clear) | 5.95 |
+| Test statistic (U) | 5,216,525.00 |
+| p-value | 3.27e-65 |
+| Significance level | 0.05 |
+| Result | Reject H0 |
+
+Alternative considered in decision D2: on the two 500-order samples only, mean delivery time is 51.50 (clear) vs 58.28 (rain) min, Mann-Whitney U = 89,128, p = 4.00e-15: Reject H0, the same conclusion.
+<!-- END generated:test1 -->
+
+_Decision in business language: written in Phase 8._
+
+### 8.3 Test 2: delivery time across the five cities
+
+<!-- BEGIN generated:test2 -->
+| Field | Value |
+|---|---|
+| H0 | Delivery times have the same distribution in all five cities. |
+| H1 | Delivery times in at least one city tend to differ from the others. |
+| Test used | Kruskal-Wallis H test |
+| Why this test | The normality check in test 1 argues against ANOVA's normal-shape assumption. |
+| Mean delivery time by city, min | Bengaluru 54.11; Delhi 53.73; Hyderabad 53.51; Mumbai 54.00; Pune 54.17 |
+| Test statistic (H) | 2.9936 |
+| p-value | 0.5589 |
+| Significance level | 0.05 |
+| Result | Do not reject H0 |
+<!-- END generated:test2 -->
+
+_Decision in business language, and what it means for the business: written in Phase 8._
+
+### 8.4 Test 3: payment mode and cancellation
+
+Observed counts:
+
+<!-- BEGIN generated:test3_observed -->
+| Payment mode | Not cancelled (0) | Cancelled (1) | Cancellation rate |
+|---|---|---|---|
+| card | 1,841 | 96 | 0.0496 |
+| cod | 1,574 | 247 | 0.1356 |
+| upi | 4,653 | 245 | 0.0500 |
+| wallet | 874 | 38 | 0.0417 |
+<!-- END generated:test3_observed -->
+
+Expected counts if payment mode and cancellation were independent:
+
+<!-- BEGIN generated:test3_expected -->
+| Payment mode | Not cancelled (0) | Cancelled (1) |
+|---|---|---|
+| card | 1,810.27 | 126.73 |
+| cod | 1,701.86 | 119.14 |
+| upi | 4,577.54 | 320.46 |
+| wallet | 852.33 | 59.67 |
+<!-- END generated:test3_expected -->
+
+<!-- BEGIN generated:test3_result -->
+| Field | Value |
+|---|---|
+| H0 | Payment mode and cancellation are independent (the cancellation rate is the same for every payment mode). |
+| H1 | Payment mode and cancellation are associated. |
+| Test used | Chi-square test of independence |
+| Smallest expected count | 59.7 (at least 5, so the test is valid) |
+| Degrees of freedom | 3 |
+| Test statistic (chi-square) | 182.22 |
+| p-value | 2.92e-39 |
+| Significance level | 0.05 |
+| Result | Reject H0 |
+<!-- END generated:test3_result -->
+
+_Decision in business language, and why association is not causation: written in Phase 8._
+
+### 8.5 Test 4: 95 percent confidence interval of mean delivery time
+
+x-bar ± 1.96 × s / √n on all 9,568 training orders.
+
+<!-- BEGIN generated:test4_ci -->
+| Field | Value |
+|---|---|
+| n (orders) | 9,568 |
+| Sample mean x-bar, min | 53.9166 |
+| Sample standard deviation s, min | 14.5575 |
+| Standard error s / sqrt(n), min | 0.1488 |
+| Margin 1.96 * s / sqrt(n), min | 0.2917 |
+| 95% confidence interval, min | 53.6249 to 54.2083 |
+<!-- END generated:test4_ci -->
+
+_Interpretation of the interval, and Type I and Type II errors for test 1: written in Phase 8._
