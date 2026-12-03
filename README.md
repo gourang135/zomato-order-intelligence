@@ -25,6 +25,18 @@ one-line result it prints. It gets a new row as each Part is finished.
 | Step | Command | Prints |
 |------|---------|--------|
 | 0. Generate data | `python data/generate_data.py` | `orders.csv rows: 12400 \| unique order_id: 12000 \| duplicates: 400`, then `cancel rate (clean): 0.0653`, then `interactions: 19694 sparsity: 0.9179` |
+| 1. Part A: clean, check, split, audit | `PYTHONPATH=. python scripts/partA_clean_and_audit.py` | `Cleaned row count: 11,960` (the full output, including every table in `reports/partA_data_audit.md`, is in `docs/verification_log.md`) |
+
+### Part A outputs
+
+`scripts/partA_clean_and_audit.py` writes `data/train.csv` and `data/test.csv` (80/20 split
+stratified on `cancelled`, with the `is_value_outlier` flag and their missing values),
+`data/train_imputed.csv` and `data/test_imputed.csv` (gaps filled with training-set medians and
+mode), and the generated tables of `reports/partA_data_audit.md`. The code lives in
+`src/cleaning.py` (cleaning steps, checks, split, outlier flags, imputation, data-quality
+counts), `src/analysis.py` (merge, summaries, NumPy cross-check, skewness, correlations),
+`src/hypothesis_tests.py` (the four tests) and `src/reporting.py` (writes tables into reports).
+Choices the brief left open are recorded in `docs/decisions.md`.
 
 ## Data
 

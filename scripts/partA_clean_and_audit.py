@@ -78,6 +78,9 @@ def split_flag_impute(orders: pd.DataFrame, log: list):
     test.to_csv(TEST_PATH, index=False)
 
     # (3) Fill the gaps with training-set medians and the training-set mode.
+    known_weather = train["weather"].value_counts(normalize=True)
+    weather_note = ("Weather among training orders with a known value: " + ", ".join(
+        f"{w} {known_weather[w]:.1%}" for w in analysis.WEATHERS) + ".")
     fill_values = cleaning.imputation_values(train)
     missing_before = {col: (int(train[col].isna().sum()), int(test[col].isna().sum()))
                       for col in fill_values}
@@ -94,6 +97,7 @@ def split_flag_impute(orders: pd.DataFrame, log: list):
     })
     print("\nImputation values (training set only)")
     print(impute_table.to_string(index=False))
+    print(weather_note)
     print(f"Missing values after imputation: training {int(train_imputed.isna().sum().sum())}, "
           f"test {int(test_imputed.isna().sum().sum())}")
 
@@ -105,7 +109,8 @@ def split_flag_impute(orders: pd.DataFrame, log: list):
     reporting.write_section(
         REPORT, "outlier_flags",
         reporting.to_markdown(fence_table, decimals=2) + "\n\n" + reporting.to_markdown(flag_table))
-    reporting.write_section(REPORT, "imputation", reporting.to_markdown(impute_table))
+    reporting.write_section(REPORT, "imputation",
+                            reporting.to_markdown(impute_table) + "\n\n" + weather_note)
     return train, train_imputed
 
 
