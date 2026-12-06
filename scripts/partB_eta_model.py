@@ -14,7 +14,7 @@ ETA validation split. The test set only reports figures after the choices are ma
 import numpy as np
 import pandas as pd
 from scipy import sparse
-from scipy.stats import loguniform, randint, uniform
+from scipy.stats import levene, loguniform, randint, uniform
 from sklearn.base import clone
 from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import RandomForestRegressor
@@ -60,6 +60,12 @@ XGB_SEARCH_SPACE = {
     "model__reg_lambda": loguniform(0.1, 10),          # L2 penalty
 }
 N_RANDOM_SETTINGS = 30
+# Task 7 error bands (decision D7): cut points 2 and 5 km, fixed before any residual was computed.
+# A band includes its lower edge. Orders with no distance get their own row.
+ERROR_BAND_EDGES = [0, 2, 5, np.inf]
+ERROR_BAND_LABELS = ["short: under 2 km", "medium: 2 to 5 km", "long: 5 km and over"]
+MISSING_DISTANCE = "distance missing"
+CLOSE_MINUTES, LATE_MINUTES = 5, 10  # "within 5 minutes of the estimate", "over 10 minutes late"
 UNITS = {"distance_km": "km", "items": "item", "order_value_inr": "INR",
          "promo_used": "0-to-1 step", "rating": "rating point", "avg_prep_min": "min",
          "price_tier": "tier", "is_peak_hour": "0-to-1 step", "hour_sin": "unit",
@@ -669,6 +675,73 @@ def report_forest_test_r2(forest, forest_table: pd.DataFrame, test: pd.DataFrame
     reporting.write_section(REPORT, "forest_oob", reporting.to_markdown(table, decimals=4))
 
 
+def analyse_residuals(final, test: pd.DataFrame) -> None:
+    """Task 7: errors of the final model on the test set, overall, by city and by distance band
+    (decision D7). Residual = actual - estimate, so a positive residual means the order arrived
+    later than the estimate shown. This only describes the chosen model; nothing is chosen here.
+    """
+    actual = test[TARGET].to_numpy()
+    predicted = final.predict(eta_models.model_input(test))
+    residual = actual - predicted
+
+    summary = pd.DataFrame({
+        "Measure": ["Test orders", "Mean residual (min)", "Residual std (min)", "RMSE (min)",
+                    "MAE (min)", f"Orders within {CLOSE_MINUTES} minutes of the estimate",
+                    f"Orders more than {LATE_MINUTES} minutes later than the estimate",
+                    f"Orders more than {LATE_MINUTES} minutes earlier than the estimate"],
+        "Value": [f"{len(residual):,}", f"{residual.mean():.3f}", f"{residual.std(ddof=1):.3f}",
+                  f"{np.sqrt(np.mean(residual ** 2)):.3f}", f"{np.mean(np.abs(residual)):.3f}",
+                  f"{np.mean(np.abs(residual) <= CLOSE_MINUTES):.1%}",
+                  f"{np.mean(residual > LATE_MINUTES):.1%}",
+                  f"{np.mean(residual < -LATE_MINUTES):.1%}"],
+    })
+
+    by_city = (eta_models.errors_by_segment(actual, predicted, test["city"].fillna("city missing"))
+               .sort_values("RMSE (min)", ascending=False))
+
+    bands = (pd.cut(test["distance_km"], ERROR_BAND_EDGES, labels=ERROR_BAND_LABELS, right=False)
+             .astype(object).fillna(MISSING_DISTANCE))
+    by_distance = eta_models.errors_by_segment(actual, predicted, bands,
+                                               order=ERROR_BAND_LABELS + [MISSING_DISTANCE])
+    assert by_distance["Orders"].sum() == len(test), "every test order sits in exactly one row"
+    preprocess = final.named_steps["preprocess"]
+    numeric_columns = list(preprocess.transformers_[0][2])
+    fill_km = preprocess.named_transformers_["numeric"][0].statistics_[
+        numeric_columns.index("distance_km")]
+
+    # Does the spread widen with distance? Residual std band by band, and the Brown-Forsythe
+    # test (Levene's test centred on the median), whose null hypothesis is equal spread.
+    in_band = [residual[(bands == label).to_numpy()] for label in ERROR_BAND_LABELS]
+    statistic, p_value = levene(*in_band, center="median")
+    stds = [part.std(ddof=1) for part in in_band]
+    spread = pd.DataFrame({
+        "Measure": ["Residual std: short / medium / long (min)",
+                    "Std rises from each band to the next",
+                    "Brown-Forsythe test of equal spread across the 3 bands: statistic",
+                    "Brown-Forsythe p-value"],
+        "Value": [" / ".join(f"{s:.3f}" for s in stds),
+                  "yes" if all(b > a for a, b in zip(stds, stds[1:])) else "no",
+                  f"{statistic:.3f}", f"{p_value:.3g}"],
+    })
+
+    print("\nTask 7: errors of the final model on the test set (residual = actual - estimate)")
+    print(summary.to_string(index=False))
+    print("\nBy city:")
+    print(by_city.round(3).to_string(index=False))
+    print(f"\nBy distance (decision D7); a missing distance is filled with {fill_km:.2f} km:")
+    print(by_distance.round(3).to_string(index=False))
+    print("\nDoes the spread widen with distance?")
+    print(spread.to_string(index=False))
+
+    reporting.write_section(REPORT, "residual_summary", reporting.to_markdown(summary))
+    reporting.write_section(REPORT, "errors_by_city", reporting.to_markdown(by_city, decimals=3))
+    reporting.write_section(
+        REPORT, "errors_by_distance",
+        reporting.to_markdown(by_distance, decimals=3)
+        + f"\n\nThe pipeline fills a missing distance with the training median, {fill_km:.2f} km.")
+    reporting.write_section(REPORT, "spread_test", reporting.to_markdown(spread))
+
+
 def main() -> None:
     train = pd.read_csv(TRAIN_PATH)
     test = pd.read_csv(TEST_PATH)
@@ -688,6 +761,7 @@ def main() -> None:
     # Every choice is made above, without the test set. From here on the test set is used.
     final = choose_and_test(train, test, log, baseline_rmse)          # task 6: FINAL row
     report_forest_test_r2(forest, forest_table, test)                  # task 5 reporting figure
+    analyse_residuals(final, test)                                     # task 7
 
     log_table = log.write(LOG_PATH)
     n_runs = int((log_table["run_id"] != "FINAL").sum())

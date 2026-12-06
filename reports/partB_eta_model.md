@@ -171,6 +171,19 @@ Options B and C only measure the cost of decision D3; they are not candidate mod
 | C: add rider_load and prep_time_min | 4.793 | 0.146 | 67.071 |
 <!-- END generated:d3_options -->
 
+## 3. Linear regression and k-nearest neighbours
+
+Both models use the pipeline of section 2 (features scaled). Linear regression uses
+`drop="first"`. k-nearest neighbours keeps the full one-hot encoding: with `drop="first"`, the
+baseline category of a variable would sit closer to every other category than those categories
+sit to each other, which distorts the distances. Every configuration below is a run in
+`experiments/experiment_log.csv`.
+
+### 3.1 Choosing k
+
+5-fold cross-validation on the training set (`KFold(5, shuffle=True, random_state=42)`) over the
+odd values of k from 3 to 31; the k with the lowest mean CV RMSE is chosen.
+
 <!-- BEGIN generated:knn_k_table -->
 | Run | k | CV RMSE mean | CV RMSE std |
 |---|---|---|---|
@@ -193,6 +206,13 @@ Options B and C only measure the cost of decision D3; they are not candidate mod
 Chosen k = **15** (lowest mean CV RMSE).
 <!-- END generated:knn_k_table -->
 
+### 3.2 Linear regression: the three largest coefficients
+
+Fitted on the whole training set. Numeric features are scaled, so their coefficient is the
+change in minutes for one standard deviation more (also converted to the feature's own unit).
+A dummy's coefficient is the difference in minutes from its variable's baseline category (section
+2.3), not an absolute effect.
+
 <!-- BEGIN generated:linear_top3 -->
 | Rank | Feature | Coefficient | Meaning |
 |---|---|---|---|
@@ -203,46 +223,17 @@ Chosen k = **15** (lowest mean CV RMSE).
 Intercept: 51.55 min (an order with every numeric feature at its training mean and every categorical variable at its baseline category).
 <!-- END generated:linear_top3 -->
 
-<!-- BEGIN generated:task3_summary -->
-| Run | Model | CV RMSE mean | CV RMSE std | Val RMSE |
-|---|---|---|---|---|
-| R001 | Baseline (training mean) | 14.555 | 0.291 | 14.309 |
-| R002 | LinearRegression | 5.994 | 0.155 | 6.017 |
-| R009 | KNeighborsRegressor (k = 15) | 7.505 | 0.194 | 7.391 |
-<!-- END generated:task3_summary -->
-
-## 3. Linear regression and k-nearest neighbours
-
-Both models use the pipeline of section 2 (features scaled). Linear regression uses
-`drop="first"`. k-nearest neighbours keeps the full one-hot encoding: with `drop="first"`, the
-baseline category of a variable would sit closer to every other category than those categories
-sit to each other, which distorts the distances. Every configuration below is a run in
-`experiments/experiment_log.csv`.
-
-### 3.1 Choosing k
-
-5-fold cross-validation on the training set (`KFold(5, shuffle=True, random_state=42)`) over the
-odd values of k from 3 to 31; the k with the lowest mean CV RMSE is chosen.
-
-<!-- BEGIN generated:knn_k_table -->
-<!-- END generated:knn_k_table -->
-
-### 3.2 Linear regression: the three largest coefficients
-
-Fitted on the whole training set. Numeric features are scaled, so their coefficient is the
-change in minutes for one standard deviation more (also converted to the feature's own unit).
-A dummy's coefficient is the difference in minutes from its variable's baseline category (section
-2.3), not an absolute effect.
-
-<!-- BEGIN generated:linear_top3 -->
-<!-- END generated:linear_top3 -->
-
 ### 3.3 Task 3 models compared
 
 CV RMSE: 5-fold cross-validation on the training set. Val RMSE: fitted on the 80 percent fit
 part, scored on the ETA validation split.
 
 <!-- BEGIN generated:task3_summary -->
+| Run | Model | CV RMSE mean | CV RMSE std | Val RMSE |
+|---|---|---|---|---|
+| R001 | Baseline (training mean) | 14.555 | 0.291 | 14.309 |
+| R002 | LinearRegression | 5.994 | 0.155 | 6.017 |
+| R009 | KNeighborsRegressor (k = 15) | 7.505 | 0.194 | 7.391 |
 <!-- END generated:task3_summary -->
 
 **Analysis (draft, to rewrite in your own words)**
@@ -602,3 +593,99 @@ Refitted on the whole training set and scored once on the test set, it reaches a
 minutes, an MAE of 4.65 and an R-squared of 0.83. That is 58.5 percent below the baseline's 14.75
 minutes, so the 30 percent target (at most 10.33 minutes) is met by a wide margin. The test RMSE
 is close to the CV (5.99) and validation (6.02) figures, so the model generalises as expected.
+
+## 7. Errors of the final model on the test set
+
+The final model of section 6.5, on the 2,392 test orders. Nothing here chooses anything: the
+model was fixed before these figures were computed. A **residual** is the actual delivery time
+minus the estimate, so a positive residual means the order arrived later than the estimate
+shown to the customer.
+
+### 7.1 Residuals overall
+
+<!-- BEGIN generated:residual_summary -->
+| Measure | Value |
+|---|---|
+| Test orders | 2,392 |
+| Mean residual (min) | 0.015 |
+| Residual std (min) | 6.119 |
+| RMSE (min) | 6.118 |
+| MAE (min) | 4.654 |
+| Orders within 5 minutes of the estimate | 62.8% |
+| Orders more than 10 minutes later than the estimate | 4.5% |
+| Orders more than 10 minutes earlier than the estimate | 4.0% |
+<!-- END generated:residual_summary -->
+
+### 7.2 Errors by city
+
+<!-- BEGIN generated:errors_by_city -->
+| Segment | Orders | Mean actual (min) | Mean residual (min) | Residual std (min) | RMSE (min) | RMSE as % of mean actual |
+|---|---|---|---|---|---|---|
+| Pune | 473 | 54.455 | -0.372 | 6.701 | 6.705 | 12.312 |
+| Mumbai | 525 | 54.198 | 0.092 | 6.112 | 6.107 | 11.267 |
+| Delhi | 450 | 53.214 | 0.249 | 5.981 | 5.980 | 11.238 |
+| Hyderabad | 426 | 53.117 | 0.075 | 5.895 | 5.888 | 11.085 |
+| Bengaluru | 518 | 53.808 | 0.037 | 5.871 | 5.865 | 10.900 |
+<!-- END generated:errors_by_city -->
+
+### 7.3 Errors by distance (decision D7)
+
+Cut points 2 and 5 km, fixed before any residual was computed: short (under 2 km), medium (2 to
+5 km) and long (5 km and over); a band includes its lower edge. The 91 test orders with no
+distance form their own row.
+
+<!-- BEGIN generated:errors_by_distance -->
+| Segment | Orders | Mean actual (min) | Mean residual (min) | Residual std (min) | RMSE (min) | RMSE as % of mean actual |
+|---|---|---|---|---|---|---|
+| short: under 2 km | 535 | 41.839 | 0.384 | 5.013 | 5.023 | 12.006 |
+| medium: 2 to 5 km | 1,076 | 50.503 | -0.181 | 5.371 | 5.371 | 10.635 |
+| long: 5 km and over | 690 | 68.334 | -0.131 | 6.186 | 6.183 | 9.049 |
+| distance missing | 91 | 52.556 | 1.274 | 14.319 | 14.297 | 27.204 |
+
+The pipeline fills a missing distance with the training median, 3.56 km.
+<!-- END generated:errors_by_distance -->
+
+### 7.4 Does the error spread widen with distance?
+
+<!-- BEGIN generated:spread_test -->
+| Measure | Value |
+|---|---|
+| Residual std: short / medium / long (min) | 5.013 / 5.371 / 6.186 |
+| Std rises from each band to the next | yes |
+| Brown-Forsythe test of equal spread across the 3 bands: statistic | 10.716 |
+| Brown-Forsythe p-value | 2.33e-05 |
+<!-- END generated:spread_test -->
+
+**Analysis (draft, to rewrite in your own words)**
+
+Overall the estimate is unbiased: the mean residual is 0.02 minutes, so the model is neither
+late nor early on average, and its whole RMSE (6.12 minutes) is spread around the right centre.
+In customer terms, a typical estimate is off by 4.7 minutes (MAE); 62.8 percent of orders arrive
+within 5 minutes of the time shown; 4.5 percent, about 1 in 22, arrive more than 10 minutes
+later than promised, and 4.0 percent more than 10 minutes earlier. A window of 10 minutes either
+side of the estimate would contain 91.5 percent of orders.
+
+Four cities sit close together, between 5.87 and 6.11 minutes. Pune is worse at 6.71, with a
+wider spread (6.70) and a slight early bias: its orders arrive 0.37 minutes sooner than estimated
+on average. With about 470 orders per city a city's RMSE moves by roughly 0.2 minutes by chance,
+so Pune's gap is probably real, but nothing in this table explains it; it is worth checking
+before the estimate is trusted there.
+
+The error spread widens with distance: the residual standard deviation rises from 5.01 minutes
+for short trips to 5.37 for medium and 6.19 for long ones, and the Brown-Forsythe test rejects
+equal spread across the three bands (p = 2.3e-05). Relative to the trip, though, the error
+shrinks, from 12.0 percent of the mean delivery time on short trips to 9.0 percent on long ones.
+The weak spot is the 91 orders with no distance (3.8 percent of the test set): their RMSE is 14.30
+minutes, almost the baseline's 14.75, because the pipeline fills their distance with the training
+median (3.56 km) and the model loses its strongest feature. For those customers the estimate is
+little better than showing everyone the average. The business translation: make sure the
+distance is always available at checkout (it follows from the restaurant and delivery addresses),
+show a wider window or no precise time when it is missing, and let the window widen with
+distance rather than using one fixed margin for every order.
+
+**Limitations.** These figures come from one random test split drawn from the same period and
+cities as the training data, so they do not show how the model holds up when restaurants,
+seasons or traffic change after deployment. The model also cannot see kitchen delays or how busy
+the rider is (decision D3 leaves out `prep_time_min` and `rider_load`), which is part of the
+remaining 6-minute error, and a single error figure understates the uncertainty of long trips,
+whose spread is larger.

@@ -78,6 +78,33 @@ def one_standard_error_choice(log_table: pd.DataFrame, n_folds: int = 5) -> dict
             "within": within, "chosen": within.iloc[0], "n_candidates": len(candidates)}
 
 
+def errors_by_segment(actual: np.ndarray, predicted: np.ndarray, segments: pd.Series,
+                      order: list[str] | None = None) -> pd.DataFrame:
+    """Error figures of one model for each segment of orders (task 7).
+
+    Residual = actual - predicted, so a positive residual means the order arrived later than
+    its estimate. RMSE squared = mean residual squared + residual variance, so RMSE grows with
+    both a bias (mean residual away from 0) and a spread (residual std).
+    order: the segments in the order to show them; by default the order of first appearance.
+    """
+    frame = pd.DataFrame({"segment": np.asarray(segments), "actual": np.asarray(actual),
+                          "residual": np.asarray(actual) - np.asarray(predicted)})
+    rows = []
+    for segment, part in frame.groupby("segment", sort=False):
+        residual = part["residual"]
+        rmse = float(np.sqrt((residual ** 2).mean()))
+        rows.append({"Segment": segment, "Orders": len(part),
+                     "Mean actual (min)": part["actual"].mean(),
+                     "Mean residual (min)": residual.mean(),
+                     "Residual std (min)": residual.std(),
+                     "RMSE (min)": rmse,
+                     "RMSE as % of mean actual": 100 * rmse / part["actual"].mean()})
+    table = pd.DataFrame(rows)
+    if order is not None:
+        table = table.set_index("Segment").loc[order].reset_index()
+    return table
+
+
 def readable_column_names(preprocess) -> list[str]:
     """Names of a fitted column transformer's output columns: "distance_km", "weather = rain"."""
     variables = CATEGORICAL_FEATURES + [BAND_FEATURE]

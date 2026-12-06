@@ -176,3 +176,34 @@ split chose its number of trees.
 **Reason.** Simply taking the model with the lowest number is sometimes not a good idea, because
 the gap between the best model and the models close to it is sometimes not that big. That is why
 we choose a simpler model instead of the model with the lowest number.
+
+## D7. Part B, Stage 1, task 7: the cut points of the three distance bands in the error analysis
+
+**Question.** Task 7 asks for the final model's test RMSE in three distance bands (short, medium
+and long), with the cut points stated, but does not say where the cut points go. The cut points
+were fixed before any residual was computed, using only the distances, so that the bands could
+not be chosen to make the errors look good. Under every option the 91 test orders with no
+distance form a separate row.
+
+**Evidence.** The 9,180 training orders that have a distance range from 0.4 to 18 km (median
+3.56 km; 75 percent are under 5.59 km). The model's `distance_band` feature splits at 2, 5 and
+10 km, which makes four bands; three bands need two cut points. The last column is a rough guide
+to how much a band's RMSE could move by chance: about RMSE / √(2n) for a band of n orders, taking
+an RMSE of about 6 minutes. Option B's cut points are the thirds of this training set, so they
+would move if the model were retrained on other data; the other options use fixed numbers.
+
+| Option | Cut points | Test orders: short / medium / long | ± for the smallest band (min, roughly) |
+|---|---|---|---|
+| A | 3 and 7 km | 943 / 1,027 / 331 | 0.23 |
+| B | 2.6 and 4.8 km (training thirds) | 779 / 773 / 749 | 0.16 |
+| C | 2 and 5 km (the model's band edges, with 5 to 10 km and 10 km and over merged) | 535 / 1,076 / 690 | 0.18 |
+| D | 5 and 10 km | 1,611 / 582 / 108 | 0.41 |
+
+**Decision.** Option C: short (under 2 km), medium (2 to 5 km) and long (5 km and over); each band
+includes its lower edge.
+
+**Reason.** The reason I chose option C is simply that it has nearly the same precision as option
+B, with a difference of only 0.02. The reason I did not choose option B is that, although its
+numbers are slightly more precise (by the 0.02 I mentioned before), its cut points are harder to
+explain. But C gives nearly the same precision with round cut points, and it also matches our
+model.

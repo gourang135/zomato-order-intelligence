@@ -36,7 +36,8 @@ def to_markdown(df: pd.DataFrame, decimals: int = 4) -> str:
 def write_section(path: str, name: str, body: str) -> None:
     """Put body between the markers called name in the report at path.
 
-    If the markers are not in the report yet, the section is added at the end.
+    If the markers are not in the report yet, the section is added at the end. Markers that
+    appear more than once raise an error.
     """
     path = Path(path)
     begin = f"<!-- BEGIN generated:{name} -->"
@@ -44,6 +45,9 @@ def write_section(path: str, name: str, body: str) -> None:
     block = f"{begin}\n{body.strip()}\n{end}"
 
     text = path.read_text(encoding="utf-8") if path.exists() else ""
+    if text.count(begin) > 1 or text.count(end) > 1:
+        # Only the first pair would ever be updated; the other would silently go stale.
+        raise ValueError(f"{path}: the markers '{name}' appear more than once")
     if begin in text and end in text:
         before, rest = text.split(begin, 1)
         _, after = rest.split(end, 1)
