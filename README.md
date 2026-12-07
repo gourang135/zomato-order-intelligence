@@ -4,7 +4,8 @@ Delivery-time, cancellation-risk and support-assistant system: one reproducible 
 data audit (Part A), predictive models (Part B), customer intelligence (Part C), an LLM support
 assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 
-> Status: in progress. Part A (data foundation and statistical audit) is next.
+> Status: in progress. Part A (data foundation and statistical audit) and Part B, Stage 1
+> (delivery-time model) are done.
 
 ## Environment
 
@@ -26,6 +27,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 |------|---------|--------|
 | 0. Generate data | `python data/generate_data.py` | `orders.csv rows: 12400 \| unique order_id: 12000 \| duplicates: 400`, then `cancel rate (clean): 0.0653`, then `interactions: 19694 sparsity: 0.9179` |
 | 1. Part A: clean, check, split, audit | `PYTHONPATH=. python scripts/partA_clean_and_audit.py` | `Cleaned row count: 11,960` (the full output, including every table in `reports/partA_data_audit.md`, is in `docs/verification_log.md`) |
+| 2. Part B, Stage 1: delivery-time (ETA) model | `PYTHONPATH=. python scripts/partB_eta_model.py` (about 5 minutes on CPU) | last line: `FINAL: LinearRegression, test RMSE 6.118 min (58.5% below the baseline); saved to models/eta_pipeline.joblib (9,370 bytes)` |
 
 ### Part A outputs
 
@@ -37,6 +39,20 @@ mode), and the generated tables of `reports/partA_data_audit.md`. The code lives
 counts), `src/analysis.py` (merge, summaries, NumPy cross-check, skewness, correlations),
 `src/hypothesis_tests.py` (the four tests) and `src/reporting.py` (writes tables into reports).
 Choices the brief left open are recorded in `docs/decisions.md`.
+
+### Part B, Stage 1 outputs
+
+`scripts/partB_eta_model.py` reads `data/train.csv` and `data/test.csv` and writes the
+generated tables of `reports/partB_eta_model.md`, the experiment log
+`experiments/experiment_log.csv` (every run, plus one `FINAL` row with the only test-set
+figures) and the final pipeline `models/eta_pipeline.joblib`. The code lives in
+`src/features.py` (`build_features`, preprocessing, leakage register, validation split),
+`src/eta_models.py` (scoring, the one-standard-error rule, coefficient and error tables) and
+`src/experiment_log.py`. Decisions D3 to D7 are in `docs/decisions.md`.
+
+> **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
+> loading it can run any code it contains. Load `models/eta_pipeline.joblib` only from this
+> repository, after checking its SHA-256 against `reports/partB_eta_model.md`, section 8.
 
 ## Data
 

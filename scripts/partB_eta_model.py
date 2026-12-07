@@ -4,15 +4,20 @@ Run from the repository root:
     PYTHONPATH=. python scripts/partB_eta_model.py
 
 Reads data/train.csv and data/test.csv (the Part A split, still with its gaps: imputation
-happens inside the pipelines). Writes the generated tables of reports/partB_eta_model.md and
-experiments/experiment_log.csv.
+happens inside the pipelines). Writes the generated tables of reports/partB_eta_model.md,
+experiments/experiment_log.csv and the final pipeline, models/eta_pipeline.joblib.
 
 Protocol: the test set never chooses anything. Every choice (k, penalty strength, tuned
 parameters, the final model) is made with cross-validation on the training set or with the
 ETA validation split. The test set only reports figures after the choices are made.
 """
+import platform
+from pathlib import Path
+
+import joblib
 import numpy as np
 import pandas as pd
+import sklearn
 from scipy import sparse
 from scipy.stats import levene, loguniform, randint, uniform
 from sklearn.base import clone
@@ -26,13 +31,15 @@ from sklearn.neighbors import KNeighborsRegressor
 from xgboost import XGBRegressor
 
 from src import eta_models, features, reporting
-from src.experiment_log import ExperimentLog
+from src.experiment_log import ExperimentLog, file_sha256
 from src.features import TARGET
 
 SEED = 42
 REPORT = "reports/partB_eta_model.md"
 TRAIN_PATH, TEST_PATH = "data/train.csv", "data/test.csv"
 LOG_PATH = "experiments/experiment_log.csv"
+MODEL_PATH = Path("models/eta_pipeline.joblib")
+MAX_MODEL_BYTES = 25 * 1024 * 1024  # task 8: the saved model must stay under 25 MB
 REQUIRED_REDUCTION = 0.30  # the final model must cut test RMSE by at least 30% vs the baseline
 K_VALUES = list(range(3, 32, 2))  # odd k from 3 to 31
 # Penalty grids: logarithmic, two values per power of ten (rounded so the log stays readable).
@@ -742,6 +749,61 @@ def analyse_residuals(final, test: pd.DataFrame) -> None:
     reporting.write_section(REPORT, "spread_test", reporting.to_markdown(spread))
 
 
+def save_and_check_model(final, test: pd.DataFrame) -> int:
+    """Task 8: save the final pipeline, record its size and SHA-256, then reload it from disk and
+    predict 5 test orders. Returns the file size in bytes.
+
+    Never load a model file from an untrusted source: a joblib file is a pickle, and loading a
+    pickle can run any code it contains. The file loaded below is the one written just above.
+    """
+    MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(final, MODEL_PATH)
+    compression = "none (the file is already under the limit)"
+    if MODEL_PATH.stat().st_size > MAX_MODEL_BYTES:
+        joblib.dump(final, MODEL_PATH, compress=3)
+        compression = "compress=3"
+    size = MODEL_PATH.stat().st_size
+    assert size <= MAX_MODEL_BYTES, f"{MODEL_PATH} is over 25 MB even with compress=3"
+    digest = file_sha256(MODEL_PATH)
+
+    reloaded = joblib.load(MODEL_PATH)
+    rows = test.head(5)
+    from_file = reloaded.predict(eta_models.model_input(rows))
+    in_memory = final.predict(eta_models.model_input(rows))
+    assert np.array_equal(from_file, in_memory), "the reloaded model must predict like the fitted one"
+
+    saved = pd.DataFrame({
+        "Item": ["File", "Contents", "Size", "Compression", "SHA-256", "Saved with"],
+        "Value": [MODEL_PATH.as_posix(),
+                  "the whole fitted pipeline: build_features (carrying the training restaurant "
+                  "counts), preprocessing and " + type(final.named_steps["model"]).__name__,
+                  f"{size:,} bytes ({size / 1024:.1f} KB); limit 25 MB",
+                  compression, f"`{digest}`",
+                  f"Python {platform.python_version()}, scikit-learn {sklearn.__version__}, "
+                  f"joblib {joblib.__version__}, NumPy {np.__version__}, pandas {pd.__version__}"],
+    })
+    check = pd.DataFrame({
+        "order_id": rows["order_id"].to_numpy(), "city": rows["city"].to_numpy(),
+        "distance_km": rows["distance_km"].to_numpy(), "weather": rows["weather"].to_numpy(),
+        "Actual (min)": rows[TARGET].to_numpy(), "Predicted by the reloaded file (min)": from_file,
+    })
+
+    print(f"\nTask 8: saved the final pipeline to {MODEL_PATH.as_posix()}")
+    print(saved.to_string(index=False))
+    print("\nReloaded from disk, first 5 rows of data/test.csv "
+          "(identical to the in-memory model's predictions):")
+    print(check.round(3).to_string(index=False))
+    print("Warning: never load a model file from an untrusted source; a joblib file is a pickle "
+          "and can run code when loaded.")
+
+    reporting.write_section(REPORT, "saved_model", reporting.to_markdown(saved))
+    reporting.write_section(
+        REPORT, "reload_check",
+        reporting.to_markdown(check, decimals=2)
+        + "\n\nThe reloaded file's predictions are identical to those of the fitted model in memory.")
+    return size
+
+
 def main() -> None:
     train = pd.read_csv(TRAIN_PATH)
     test = pd.read_csv(TEST_PATH)
@@ -762,10 +824,15 @@ def main() -> None:
     final = choose_and_test(train, test, log, baseline_rmse)          # task 6: FINAL row
     report_forest_test_r2(forest, forest_table, test)                  # task 5 reporting figure
     analyse_residuals(final, test)                                     # task 7
+    size = save_and_check_model(final, test)                           # task 8
 
     log_table = log.write(LOG_PATH)
     n_runs = int((log_table["run_id"] != "FINAL").sum())
     print(f"\nExperiment log: {n_runs} runs and the FINAL row written to {LOG_PATH}")
+    result = log_table.loc[log_table["run_id"] == "FINAL"].iloc[0]
+    print(f"FINAL: {result['model']}, test RMSE {result['test_rmse']:.3f} min "
+          f"({1 - result['test_rmse'] / baseline_rmse:.1%} below the baseline); "
+          f"saved to {MODEL_PATH.as_posix()} ({size:,} bytes)")
 
 
 if __name__ == "__main__":

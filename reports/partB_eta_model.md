@@ -689,3 +689,54 @@ seasons or traffic change after deployment. The model also cannot see kitchen de
 the rider is (decision D3 leaves out `prep_time_min` and `rider_load`), which is part of the
 remaining 6-minute error, and a single error figure understates the uncertainty of long trips,
 whose spread is larger.
+
+## 8. The saved model
+
+> **Security warning.** Never load a model file from a source you do not trust. A `.joblib`
+> file is a Python pickle, and loading a pickle can run any code it contains. Load
+> `models/eta_pipeline.joblib` only from this repository, and first check that its SHA-256
+> matches the value below (`Get-FileHash models/eta_pipeline.joblib -Algorithm SHA256` in
+> PowerShell, or `sha256sum models/eta_pipeline.joblib` in Bash).
+
+The final model of section 6.5 is saved as one file: the whole fitted pipeline, so the API of
+Part E needs no separate feature code or preprocessing.
+
+<!-- BEGIN generated:saved_model -->
+| Item | Value |
+|---|---|
+| File | models/eta_pipeline.joblib |
+| Contents | the whole fitted pipeline: build_features (carrying the training restaurant counts), preprocessing and LinearRegression |
+| Size | 9,370 bytes (9.2 KB); limit 25 MB |
+| Compression | none (the file is already under the limit) |
+| SHA-256 | `4592113fcc25685b190eb301718948d93ebd023b62caa762ba6a559549c09ed4` |
+| Saved with | Python 3.12.16, scikit-learn 1.9.1, joblib 1.6.0, NumPy 2.5.5, pandas 3.1.2 |
+<!-- END generated:saved_model -->
+
+**Loading it.** Run from the repository root with `PYTHONPATH=.` and the library versions of
+`requirements.txt`. The file refers to `src.features.build_features` by name instead of
+containing its code, and `build_features` reads `data/restaurants.csv` each time it predicts,
+so both must be present. A pickle written by one scikit-learn version may not load, or may not
+predict the same, in another.
+
+```python
+import joblib
+import pandas as pd
+from src.eta_models import model_input
+
+pipeline = joblib.load("models/eta_pipeline.joblib")  # only a file from this repository
+pipeline.predict(model_input(pd.read_csv("data/test.csv").head(5)))
+```
+
+### 8.1 Reload check: the first 5 rows of `data/test.csv`
+
+<!-- BEGIN generated:reload_check -->
+| order_id | city | distance_km | weather | Actual (min) | Predicted by the reloaded file (min) |
+|---|---|---|---|---|---|
+| 100,376 | Hyderabad | 3.63 | rain | 44.00 | 52.12 |
+| 105,045 | Bengaluru | 0.85 | heavy_rain | 60.50 | 49.89 |
+| 105,272 | Pune | 4.46 | clear | 57.00 | 59.20 |
+| 104,708 | Pune | 1.20 | clear | 38.60 | 40.52 |
+| 101,619 | Delhi | 1.74 | clear | 58.00 | 48.90 |
+
+The reloaded file's predictions are identical to those of the fitted model in memory.
+<!-- END generated:reload_check -->

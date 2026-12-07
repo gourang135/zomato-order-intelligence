@@ -1,0 +1,3 @@
+# Saved models are binary: never convert their line endings, or the bytes (and the SHA-256
+# recorded in the reports) would change on checkout.
+*.joblib binary
