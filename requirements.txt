@@ -10,3 +10,5 @@ scikit-learn==1.9.1
 # Part B
 xgboost==3.4.1
 joblib==1.6.0
+imbalanced-learn==0.14.2
+shap==0.54.1

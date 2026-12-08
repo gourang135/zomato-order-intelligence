@@ -1,0 +1,8 @@
+{
+  "threshold": 0.13,
+  "rule": "flag the order if its predicted probability of cancellation >= threshold",
+  "model": "(a) Logistic regression",
+  "chosen_on": "out-of-fold probabilities of the training set, lowest expected cost",
+  "cost_false_negative_inr": 120,
+  "cost_false_positive_inr": 15
+}

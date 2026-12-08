@@ -207,3 +207,92 @@ B, with a difference of only 0.02. The reason I did not choose option B is that,
 numbers are slightly more precise (by the 0.02 I mentioned before), its cut points are harder to
 explain. But C gives nearly the same precision with round cut points, and it also matches our
 model.
+
+## D8. Part B, Stage 2, task 2: keep or exclude `rider_load` and `prep_time_min` in the cancellation model
+
+**Question.** Decision D3 excluded both columns from the ETA model, which predicts before the order
+is placed. The cancellation model predicts after it is placed, and the brief allows a different,
+reasoned decision for that moment.
+
+**Options considered.**
+
+| Option | When the risk is checked | `rider_load` | `prep_time_min` |
+|---|---|---|---|
+| A | The moment the order is placed, before a rider is assigned | excluded | excluded |
+| B | After a rider is assigned, before the rider is sent out | kept | excluded |
+| C | After the food is cooked | kept | kept |
+
+**Evidence.** Logistic regression with stratified 5-fold cross-validation on the training set
+(`reports/partB_cancel_risk.md`, section 2.3): mean PR-AUC 0.2043 for A, 0.2607 for B and 0.2587 for
+C. The no-skill PR-AUC is 0.0654, the share of training orders that were cancelled (626 of 9,568).
+Option B assumes that a rider is assigned before being sent out; the data does not record either
+time.
+
+**Decision.** Option B: `rider_load` is kept and `prep_time_min` is excluded. The Part E API must
+therefore receive `rider_load` to score an order's cancellation risk.
+
+**Reason.** I choose option B because it gives us a way to have another feature in the model without
+leaking any data. We check the order after it is placed and a rider has been picked, but before the
+rider is sent out, and we know the rider load once we pick a rider for that order. It also performs 4
+times better than guessing, while option A would be only 3 times better. We get these numbers by
+dividing each option's PR-AUC by the PR-AUC of guessing (0.0654): option B is 0.2607 / 0.0654, about
+4.0, and option A is 0.2043 / 0.0654, about 3.1.
+
+## D9. Part B, Stage 2, task 5: how to prune the decision tree
+
+**Question.** The brief allows two ways to prune the tree: control its growth with `max_depth` and
+`min_samples_leaf`, or use the cost-complexity parameter `ccp_alpha`.
+
+**Options considered.** Both were cross-validated on the training set (stratified 5-fold, 35 settings
+each), with the rule fixed beforehand: the higher mean PR-AUC wins.
+
+| Option | How it prunes | Best setting | CV PR-AUC mean | CV PR-AUC std |
+|---|---|---|---|---|
+| A | Limits the tree while it grows | `max_depth=6`, `min_samples_leaf=50` | 0.1892 | 0.0162 |
+| B | Grows the full tree, then cuts the branches that help least | `ccp_alpha=0.0004329` | 0.1676 | 0.0262 |
+
+**Decision.** Option A. The brief asks for rules at most 4 levels deep, so the tree used is option
+A's best setting within 4 levels (`max_depth=4`, `min_samples_leaf=50`, CV PR-AUC 0.1782), which is
+still above option B.
+
+**Reason.** I did a cross-validation of the two options to see which one performs better, and then
+chose that one.
+
+## D10. Part B, Stage 2: cap `order_value_inr` in the cancellation model, or leave it as it is
+
+**Question.** The chosen model, logistic regression, had learned that a more expensive order is less
+likely to be cancelled. Among normal orders the data shows the opposite.
+
+**Options considered.**
+
+| Option | What happens to order value | Price to pay |
+|---|---|---|
+| A | Left as it is | The model stays wrong about order value |
+| B | Every value above Part A's upper outlier fence (INR 2,059) is lowered to that fence | One step more than Stage 1's preprocessing; all orders above INR 2,059 look equally expensive to the model |
+
+**Evidence.** Training set only (`reports/partB_cancel_risk.md`, section 2.4). Among orders of up to 6
+items, 3.9 percent of the cheapest quarter were cancelled and 11.2 percent of the most expensive.
+Among orders with the same number of items, the more expensive half was cancelled more often in all
+six groups (7.8 percent against 5.3 percent overall), so the number of items does not explain it. The
+94 giant orders (more than 6 items, INR 26,854 on average) were cancelled only 3.2 percent of the time.
+Logistic regression with stratified 5-fold cross-validation:
+
+| Option | CV PR-AUC mean | PR-AUC of each fold | Coefficient of order value |
+|---|---|---|---|
+| A | 0.2607 | 0.298, 0.293, 0.237, 0.263, 0.212 | -0.745 (more expensive = safer) |
+| B | 0.2938 | 0.336, 0.330, 0.280, 0.281, 0.243 | +0.682 (more expensive = riskier) |
+
+**Decision.** Option B: order value is capped. The cap is learned inside the pipeline, from training
+data only, and all five approaches of task 4 use it. Decision D8 was made before the cap, so its
+figures are without it.
+
+**Reason.** I decided to use SHAP on the chosen model, which is the logistic regression model, and
+there I found that the coefficient for the order value was negative. That means the model was thinking
+that expensive orders were safer than cheaper orders. It happened because of the giant orders: there
+were only 94 of them, and only 3.2% of them were cancelled. These 94 orders out of 9,568 were big
+orders, averaging about INR 26,854, against about INR 760 for normal orders. This difference was
+tipping the balance towards the giant orders. To solve this, we cap the order values at 2,059. We got
+this number in Part A, where we calculated the outlier limit. Every order value above 2,059 is treated
+as 2,059. After this cap, the orders above 2,059 cannot pull the model the wrong way. We know this
+worked because now the model gives the right direction, which is that more expensive means riskier,
+and the PR-AUC rose from 0.261 to 0.294.

@@ -13,11 +13,14 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.model_selection import KFold, train_test_split
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
+
+from src.cleaning import value_fences
 
 SEED = 42
 TARGET = "delivery_time_min"
@@ -144,6 +147,23 @@ def build_features(df: pd.DataFrame, freq_counts: dict) -> pd.DataFrame:
     out["distance_band"] = pd.cut(out["distance_km"], bins=DISTANCE_BAND_EDGES,
                                   labels=DISTANCE_BAND_LABELS, right=False).astype(object)
     return out
+
+
+class OrderValueCap(TransformerMixin, BaseEstimator):
+    """Stage 2 only (decision D10): lower every order_value_inr above the upper outlier fence of
+    Part A to that fence.
+
+    About 1 percent of orders are giant baskets worth up to 40,000 INR. Left as they are, they
+    decide the slope that logistic regression learns for order value, and it comes out with the
+    wrong sign for normal orders. The fence is learned in fit, so on training data only.
+    """
+
+    def fit(self, X: pd.DataFrame, y=None):
+        self.cap_ = value_fences(X)["Upper fence"]
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        return X.assign(order_value_inr=X["order_value_inr"].clip(upper=self.cap_))
 
 
 def make_preprocessor(linear: bool, numeric: list[str] = NUMERIC_FEATURES) -> ColumnTransformer:

@@ -4,8 +4,8 @@ Delivery-time, cancellation-risk and support-assistant system: one reproducible 
 data audit (Part A), predictive models (Part B), customer intelligence (Part C), an LLM support
 assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 
-> Status: in progress. Part A (data foundation and statistical audit) and Part B, Stage 1
-> (delivery-time model) are done.
+> Status: in progress. Part A (data foundation and statistical audit) and Part B, Stages 1 and 2
+> (delivery-time model, cancellation-risk classifier) are done.
 
 ## Environment
 
@@ -28,6 +28,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 0. Generate data | `python data/generate_data.py` | `orders.csv rows: 12400 \| unique order_id: 12000 \| duplicates: 400`, then `cancel rate (clean): 0.0653`, then `interactions: 19694 sparsity: 0.9179` |
 | 1. Part A: clean, check, split, audit | `PYTHONPATH=. python scripts/partA_clean_and_audit.py` | `Cleaned row count: 11,960` (the full output, including every table in `reports/partA_data_audit.md`, is in `docs/verification_log.md`) |
 | 2. Part B, Stage 1: delivery-time (ETA) model | `PYTHONPATH=. python scripts/partB_eta_model.py` (about 5 minutes on CPU) | last line: `FINAL: LinearRegression, test RMSE 6.118 min (58.5% below the baseline); saved to models/eta_pipeline.joblib (9,370 bytes)` |
+| 3. Part B, Stage 2: cancellation-risk classifier | `PYTHONPATH=. python scripts/partB_cancel_risk.py` (about 1 minute on CPU) | last line: `FINAL: (a) Logistic regression, test PR-AUC 0.347 (no skill 0.066); threshold 0.13, test cost INR 5,211 per 1,000 orders; saved to models/cancel_pipeline.joblib (9,562 bytes)` |
 
 ### Part A outputs
 
@@ -50,9 +51,20 @@ figures) and the final pipeline `models/eta_pipeline.joblib`. The code lives in
 `src/eta_models.py` (scoring, the one-standard-error rule, coefficient and error tables) and
 `src/experiment_log.py`. Decisions D3 to D7 are in `docs/decisions.md`.
 
+### Part B, Stage 2 outputs
+
+`scripts/partB_cancel_risk.py` reads `data/train.csv` and `data/test.csv` and writes the
+generated tables of `reports/partB_cancel_risk.md`, the final pipeline
+`models/cancel_pipeline.joblib`, its threshold `models/cancel_threshold.json` (flag an order whose
+predicted risk is at least this value) and the cost of all 91 thresholds tried,
+`experiments/cancel_threshold_sweep.csv`. The code lives in `src/cancel_models.py` (leakage register,
+folds, the five approaches, tree rules, cost) and `src/features.py` (shared with Stage 1). Decisions
+D8 to D10 are in `docs/decisions.md`.
+
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
-> loading it can run any code it contains. Load `models/eta_pipeline.joblib` only from this
-> repository, after checking its SHA-256 against `reports/partB_eta_model.md`, section 8.
+> loading it can run any code it contains. Load the files in `models/` only from this
+> repository, after checking their SHA-256 against section 8 of `reports/partB_eta_model.md` or
+> `reports/partB_cancel_risk.md`.
 
 ## Data
 
