@@ -296,3 +296,59 @@ this number in Part A, where we calculated the outlier limit. Every order value 
 as 2,059. After this cap, the orders above 2,059 cannot pull the model the wrong way. We know this
 worked because now the model gives the right direction, which is that more expensive means riskier,
 and the PR-AUC rose from 0.261 to 0.294.
+
+## D11. Part B, Stage 3, task 5: which tree model joins the test-set comparison
+
+**Question.** The brief asks whether the network "earns a place next to the tree model", while task 5
+compares it with the best Stage 2 model. In Stage 2 the best model was a logistic regression, not a
+tree. Task 5 requires the logistic regression, so it stays in the comparison; one tree model is
+added so that the comparison also answers the brief's wording. Stage 2 has three tree models, so one
+had to be chosen, before any test-set figure of Stage 3 was computed.
+
+**Options considered.** Stratified 5-fold cross-validation on the training set, with the folds of
+Stage 2 (`reports/partB_cancel_risk.md`, sections 4.1 and 5.1).
+
+| Option | Tree model | CV PR-AUC mean | CV PR-AUC std |
+|---|---|---|---|
+| A | (d) Random forest, class weights (200 trees, at least 10 orders per leaf) | 0.2545 | 0.0357 |
+| B | Decision tree, `max_depth=4`, `min_samples_leaf=50` (decision D9) | 0.1782 | 0.0155 |
+| C | (e) XGBoost, `scale_pos_weight`, default settings | 0.1767 | 0.0121 |
+
+**Decision.** Option A: the random forest. Like the logistic regression, it is fitted on the whole
+training set. It gets its own threshold by the Stage 2 rule, the lowest cost on its out-of-fold
+training probabilities. The logistic regression's threshold (0.13) is not reused, because class
+weights push the forest's probabilities up.
+
+**Reason.** I chose the random forest because it has the highest PR-AUC and it is the current best
+tree model.
+
+## D12. Part B, Stage 3, task 4: which learning-rate scheduler
+
+**Question.** Task 4 asks for a learning-rate scheduler and allows two kinds: reduce on plateau or
+cosine annealing. Both start from Adam's learning rate of 0.001 and run with early stopping on the
+validation PR-AUC (patience 8, at most 60 epochs).
+
+**Options considered.**
+
+| Option | How it lowers the learning rate |
+|---|---|
+| A | Reduce on plateau: halves it once the validation PR-AUC has gone 4 epochs in a row without improving (`patience=3` lets 3 such epochs pass). That is fewer than early stopping's 8, so the rate can drop before training stops |
+| B | Cosine annealing: lowers it along a fixed curve, from 0.001 at the start to 0 at epoch 60, whatever the validation score does |
+
+**Evidence.** The same network, seed and data for each option, scored on the validation set
+(`reports/partB_neural_challenger.md`, section 4.1).
+
+| Option | Best epoch | Best validation PR-AUC | Early stopping triggered at epoch | Learning rate in the last epoch |
+|---|---|---|---|---|
+| No scheduler (reference) | 11 | 0.3131 | 19 | 0.001 |
+| A | 11 | 0.3131 | 19 | 0.0005 |
+| B | 11 | 0.3130 | 19 | 0.00079 |
+
+The choice does not change the final network: under every option the best epoch is 11, before the
+learning rate has been lowered much, and no epoch after it scores higher.
+
+**Decision.** Option A: `ReduceLROnPlateau(optimizer, mode="max", factor=0.5, patience=3)`, given the
+validation PR-AUC after every epoch (`mode="max"` because a higher PR-AUC is better).
+
+**Reason.** I chose reduce on plateau because it watches the validation PR-AUC, and if the score
+stays the same, it tries smaller steps to improve the score or reach the bottom.

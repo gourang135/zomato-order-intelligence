@@ -4,8 +4,8 @@ Delivery-time, cancellation-risk and support-assistant system: one reproducible 
 data audit (Part A), predictive models (Part B), customer intelligence (Part C), an LLM support
 assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 
-> Status: in progress. Part A (data foundation and statistical audit) and Part B, Stages 1 and 2
-> (delivery-time model, cancellation-risk classifier) are done.
+> Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
+> model, cancellation-risk classifier and its neural-network challenger) are done.
 
 ## Environment
 
@@ -29,6 +29,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 1. Part A: clean, check, split, audit | `PYTHONPATH=. python scripts/partA_clean_and_audit.py` | `Cleaned row count: 11,960` (the full output, including every table in `reports/partA_data_audit.md`, is in `docs/verification_log.md`) |
 | 2. Part B, Stage 1: delivery-time (ETA) model | `PYTHONPATH=. python scripts/partB_eta_model.py` (about 5 minutes on CPU) | last line: `FINAL: LinearRegression, test RMSE 6.118 min (58.5% below the baseline); saved to models/eta_pipeline.joblib (9,370 bytes)` |
 | 3. Part B, Stage 2: cancellation-risk classifier | `PYTHONPATH=. python scripts/partB_cancel_risk.py` (about 1 minute on CPU) | last line: `FINAL: (a) Logistic regression, test PR-AUC 0.347 (no skill 0.066); threshold 0.13, test cost INR 5,211 per 1,000 orders; saved to models/cancel_pipeline.joblib (9,562 bytes)` |
+| 4. Part B, Stage 3: neural-network challenger | `PYTHONPATH=. python scripts/partB_neural_challenger.py` (about 30 seconds on CPU; needs Stage 2's `models/cancel_pipeline.joblib`) | last line: `FINAL: neural network, test PR-AUC 0.329 (logistic regression 0.347); threshold 0.70, test cost INR 5,656 per 1,000 orders (logistic regression 5,211); weights saved to models/cancel_mlp.pt (23,797 bytes)` |
 
 ### Part A outputs
 
@@ -61,10 +62,20 @@ predicted risk is at least this value) and the cost of all 91 thresholds tried,
 folds, the five approaches, tree rules, cost) and `src/features.py` (shared with Stage 1). Decisions
 D8 to D10 are in `docs/decisions.md`.
 
+### Part B, Stage 3 outputs
+
+`scripts/partB_neural_challenger.py` reads `data/train.csv`, `data/test.csv` and Stage 2's
+`models/cancel_pipeline.joblib` (whose fitted preprocessing it reuses), and writes the generated
+tables of `reports/partB_neural_challenger.md` and the network's best weights `models/cancel_mlp.pt`.
+The network, its training loop and early stopping live in `src/cancel_mlp.py` (PyTorch). Decisions
+D11 and D12 are in `docs/decisions.md`.
+
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this
 > repository, after checking their SHA-256 against section 8 of `reports/partB_eta_model.md` or
-> `reports/partB_cancel_risk.md`.
+> `reports/partB_cancel_risk.md`. Load `models/cancel_mlp.pt` with
+> `torch.load(path, weights_only=True)` (SHA-256 in section 4.3 of
+> `reports/partB_neural_challenger.md`).
 
 ## Data
 
