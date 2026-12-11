@@ -352,3 +352,35 @@ validation PR-AUC after every epoch (`mode="max"` because a higher PR-AUC is bet
 
 **Reason.** I chose reduce on plateau because it watches the validation PR-AUC, and if the score
 stays the same, it tries smaller steps to improve the score or reach the bottom.
+
+## D13. Part C, task 1: how many customer segments (K)
+
+**Question.** Task 1 runs K-Means for K = 2 to 7 and asks to read the elbow and choose K with a
+justification that uses both columns of the table: the within-cluster sum of squares (WCSS) and the
+Dunn index.
+
+**Options considered.**
+
+| Option | K | What it means |
+|---|---|---|
+| A | 3 | Three segments |
+| B | 2 | Two segments, the simplest split |
+| C | 4 to 7 | Four or more segments |
+
+**Evidence.** K-Means with 10 initialisations and seed 42 on the four standardised behavioural columns
+of all 1,800 customers (`reports/partC_customer_intelligence.md`, section 1.2).
+
+| K | WCSS | WCSS drop from K-1 | Min distance between clusters | Max distance within a cluster | Dunn index |
+|---|---|---|---|---|---|
+| 2 | 3,587.04 | | 1.0276 | 5.9042 | 0.1740 |
+| 3 | 900.64 | 74.9% | 1.0276 | 3.0750 | 0.3342 |
+| 4 | 811.79 | 9.9% | 0.0333 | 3.0750 | 0.0108 |
+| 5 | 741.75 | 8.6% | 0.0333 | 2.4213 | 0.0138 |
+| 6 | 702.15 | 5.3% | 0.0682 | 2.4213 | 0.0282 |
+| 7 | 667.21 | 5.0% | 0.0682 | 2.4213 | 0.0282 |
+
+**Decision.** Option A: K = 3. Sections 2 and later of the report use the three-segment K-Means model
+(`KMeans(n_clusters=3, n_init=10, random_state=42)`).
+
+**Reason.** I chose K = 3 because the WCSS saves about 74.9% compared to other segments, and the Dunn
+index at K = 3 has the highest value, 0.334.

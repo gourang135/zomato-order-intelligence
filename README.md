@@ -5,7 +5,8 @@ data audit (Part A), predictive models (Part B), customer intelligence (Part C),
 assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 
 > Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
-> model, cancellation-risk classifier and its neural-network challenger) are done.
+> model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
+> intelligence) is under way: task 1, customer segmentation, is done.
 
 ## Environment
 
@@ -30,6 +31,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 2. Part B, Stage 1: delivery-time (ETA) model | `PYTHONPATH=. python scripts/partB_eta_model.py` (about 5 minutes on CPU) | last line: `FINAL: LinearRegression, test RMSE 6.118 min (58.5% below the baseline); saved to models/eta_pipeline.joblib (9,370 bytes)` |
 | 3. Part B, Stage 2: cancellation-risk classifier | `PYTHONPATH=. python scripts/partB_cancel_risk.py` (about 1 minute on CPU) | last line: `FINAL: (a) Logistic regression, test PR-AUC 0.347 (no skill 0.066); threshold 0.13, test cost INR 5,211 per 1,000 orders; saved to models/cancel_pipeline.joblib (9,562 bytes)` |
 | 4. Part B, Stage 3: neural-network challenger | `PYTHONPATH=. python scripts/partB_neural_challenger.py` (about 30 seconds on CPU; needs Stage 2's `models/cancel_pipeline.joblib`) | last line: `FINAL: neural network, test PR-AUC 0.329 (logistic regression 0.347); threshold 0.70, test cost INR 5,656 per 1,000 orders (logistic regression 5,211); weights saved to models/cancel_mlp.pt (23,797 bytes)` |
+| 5. Part C, tasks 1 and 2: customer segmentation | `PYTHONPATH=. python scripts/partC_segmentation.py` (about 5 seconds on CPU) | last line: `FINAL: K = 3 (decision D13), WCSS 900.64 (74.9% below K = 2), Dunn index 0.3342` |
 
 ### Part A outputs
 
@@ -69,6 +71,13 @@ D8 to D10 are in `docs/decisions.md`.
 tables of `reports/partB_neural_challenger.md` and the network's best weights `models/cancel_mlp.pt`.
 The network, its training loop and early stopping live in `src/cancel_mlp.py` (PyTorch). Decisions
 D11 and D12 are in `docs/decisions.md`.
+
+### Part C, segmentation outputs
+
+`scripts/partC_segmentation.py` reads `data/customers.csv` and writes the generated tables of
+sections 1 and 2 of `reports/partC_customer_intelligence.md`. The code lives in
+`src/segmentation.py` (standardisation, the K-Means sweep, and the Dunn index computed from its
+definition over every pair of customers). Decision D13 (K = 3) is in `docs/decisions.md`.
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this
