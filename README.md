@@ -6,7 +6,7 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 
 > Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
-> intelligence) is under way: tasks 1 and 2, customer segmentation and PCA, are done.
+> intelligence) is under way: tasks 1 to 3, customer segmentation, PCA and anomaly detection, are done.
 
 ## Environment
 
@@ -32,6 +32,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 3. Part B, Stage 2: cancellation-risk classifier | `PYTHONPATH=. python scripts/partB_cancel_risk.py` (about 1 minute on CPU) | last line: `FINAL: (a) Logistic regression, test PR-AUC 0.347 (no skill 0.066); threshold 0.13, test cost INR 5,211 per 1,000 orders; saved to models/cancel_pipeline.joblib (9,562 bytes)` |
 | 4. Part B, Stage 3: neural-network challenger | `PYTHONPATH=. python scripts/partB_neural_challenger.py` (about 30 seconds on CPU; needs Stage 2's `models/cancel_pipeline.joblib`) | last line: `FINAL: neural network, test PR-AUC 0.329 (logistic regression 0.347); threshold 0.70, test cost INR 5,656 per 1,000 orders (logistic regression 5,211); weights saved to models/cancel_mlp.pt (23,797 bytes)` |
 | 5. Part C, tasks 1 and 2: customer segmentation | `PYTHONPATH=. python scripts/partC_segmentation.py` (about 5 seconds on CPU) | last line: `FINAL: K = 3 (decision D13), WCSS 900.64 (74.9% below K = 2), Dunn index 0.3342; segment sizes 842, 620, 338; PCA needs 3 components for 95% of the variance (2 keep 93.9%)` |
+| 6. Part C, tasks 3 and 4: anomaly detection | `PYTHONPATH=. python scripts/partC_anomalies.py` (about 3 seconds on CPU) | last line: `FINAL: anomaly detection on 11,960 orders, 120 known anomalies; (a) F1 1.000 (120 flagged); (b) F1 0.870 (156 flagged); (c) F1 0.975 (120 flagged)` |
 
 ### Part A outputs
 
@@ -80,6 +81,14 @@ sections 1 and 2 of `reports/partC_customer_intelligence.md`. The code lives in
 definition over every pair of customers, segment profiles on the original scale, and the PCA tables).
 The segments' business names and actions are set in `SEGMENTS` at the top of the script, which stops
 if the profile table stops backing a name. Decision D13 (K = 3) is in `docs/decisions.md`.
+
+### Part C, anomaly detection outputs
+
+`scripts/partC_anomalies.py` reads `data/train.csv` and `data/test.csv` together (missing numeric
+values filled with medians over all orders) and `data/anomaly_truth.csv`, which only scores the flags.
+It writes the generated tables of sections 3 and 4 of `reports/partC_customer_intelligence.md`. The
+code lives in `src/anomalies.py` (the z-score and IQR rules on order value, the isolation forest on
+five features, and precision, recall and F1 computed by hand and checked against scikit-learn).
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this

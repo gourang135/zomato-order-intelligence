@@ -144,3 +144,90 @@ need three of the four components to keep 95% of the variance, and the two-dimen
 only 93.9%. Most of the 6.1% that the map loses is in PC3, where monthly orders have a weight
 of +0.72 and promo share has −0.68, so a customer who orders often and rarely uses promos may
 look close on the map to a customer who orders less often and uses many promos.
+
+## 3. Anomaly detection (task 3)
+
+Sections 3 and 4 are produced by `scripts/partC_anomalies.py`.
+
+### 3.1 Data
+
+The cleaned orders of Part A, training and test sets together. There is no split: the detectors are
+unsupervised, so they use every order. `data/anomaly_truth.csv` lists the orders that really are
+abnormal; it only scores the flags and never sets a rule. Every missing numeric value is filled with
+its column's median over all the orders (order value and items have no gaps).
+
+<!-- BEGIN generated:anomaly_imputation -->
+| Column | Missing values | Filled with (median) |
+|---|---|---|
+| distance_km | 479 | 3.55 |
+| prep_time_min | 360 | 18.20 |
+| rider_load | 359 | 2.00 |
+<!-- END generated:anomaly_imputation -->
+
+The known anomalies against the normal orders (order value in INR):
+
+<!-- BEGIN generated:anomaly_baskets -->
+| Orders | Count | Items (min) | Items (max) | Order value (min) | Order value (median) | Order value (max) |
+|---|---|---|---|---|---|---|
+| Known anomalies | 120 | 25 | 39 | 14,264 | 26,608 | 39,937 |
+| Normal orders | 11,840 | 1 | 6 | 60 | 704 | 2,738 |
+<!-- END generated:anomaly_baskets -->
+
+### 3.2 Two rules on order value
+
+- **(a) z-score:** z = (value − mean) / standard deviation, over all orders; flag |z| > 3. The script
+  uses the population standard deviation and checks that the sample one flags the same orders.
+- **(b) IQR rule:** flag a value below Q1 − 1.5 × IQR or above Q3 + 1.5 × IQR, where Q1 and Q3 are the
+  25th and 75th percentiles and IQR = Q3 − Q1.
+
+<!-- BEGIN generated:anomaly_cutoffs -->
+| Method | Centre | Centre (INR) | Spread | Spread (INR) | Lower cut-off | Upper cut-off |
+|---|---|---|---|---|---|---|
+| (a) z-score, |z| > 3 | Mean | 1,019.23 | Standard deviation | 2,721.37 | -7,144.89 | 9,183.34 |
+| (b) IQR rule, 1.5 x IQR | Median | 710.00 | IQR (Q3 - Q1) | 659.00 | -583.50 | 2,052.50 |
+<!-- END generated:anomaly_cutoffs -->
+
+### 3.3 Results against `anomaly_truth.csv`
+
+Precision = true positives / flagged (how many flags are right); recall = true positives / 120 (how
+many anomalies are caught); F1 = their harmonic mean. The script computes each by hand and checks it
+against scikit-learn.
+
+<!-- BEGIN generated:anomaly_results -->
+| Method | Flagged | True positives | False positives | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|
+| (a) z-score on order_value_inr | 120 | 120 | 0 | 1.0000 | 1.0000 | 1.0000 |
+| (b) IQR rule on order_value_inr | 156 | 120 | 36 | 0.7692 | 1.0000 | 0.8696 |
+| (c) Isolation forest, contamination 0.01, five features | 120 | 117 | 3 | 0.9750 | 0.9750 | 0.9750 |
+<!-- END generated:anomaly_results -->
+
+**(c) Isolation forest.** `IsolationForest(contamination=0.01, random_state=42)` with its other
+settings at their defaults (100 trees, each grown on 256 orders drawn at random), on `items`,
+`order_value_inr`, `distance_km`, `prep_time_min` and `rider_load`. Each tree splits on a random feature
+at a random cut point; an order unlike the rest is cut off in few splits. Contamination 0.01 sets the
+threshold so that 1 percent of the orders are flagged. Trees split one feature at a time, so the
+features are not scaled.
+
+The forest's mistakes, with the forest's score (the further below 0, the more abnormal):
+
+<!-- BEGIN generated:anomaly_forest_mistakes -->
+| Mistake | order_id | items | order_value_inr | distance_km | prep_time_min | rider_load | Forest score (below 0 = flagged) |
+|---|---|---|---|---|---|---|---|
+| Missed anomaly | 100333 | 26 | 14,790.00 | 3.05 | 17.60 | 1.00 | 0.0085 |
+| Missed anomaly | 106607 | 26 | 15,471.00 | 8.17 | 19.40 | 2.00 | 0.0094 |
+| Missed anomaly | 110687 | 31 | 14,651.00 | 2.22 | 22.80 | 2.00 | 0.0067 |
+| Normal order flagged | 100205 | 1 | 169.00 | 17.69 | 32.00 | 0.00 | -0.0140 |
+| Normal order flagged | 101896 | 1 | 212.00 | 15.54 | 31.70 | 0.00 | -0.0008 |
+| Normal order flagged | 108013 | 5 | 1,124.00 | 18.00 | 31.80 | 7.00 | -0.0494 |
+<!-- END generated:anomaly_forest_mistakes -->
+
+**Analysis (draft, to rewrite in your own words)** The z-score rule is perfect: its cut-off (INR 9,183)
+falls in the empty gap between the most expensive normal order (INR 2,738) and the cheapest anomaly
+(INR 14,264). The IQR rule also catches all 120, but its cut-off (INR 2,052.5) lies inside the normal
+orders' long tail, so it flags 36 normal orders too (precision 0.769). The isolation forest must flag
+exactly 1 percent of the orders (120). It spends 3 flags on normal orders that are unusual in their
+delivery, not their basket (15.5 to 18 km away with about 32 minutes of preparation; one also has a rider
+already carrying 7 orders), so 3 anomalies with scores just above its threshold are left out. A caveat on all
+three: these anomalies are easy. Every one has 25 or more items and every normal order has 6 or fewer,
+so the single rule "items > 6" would also be perfect. Real abnormal orders are rarely this well
+separated.
