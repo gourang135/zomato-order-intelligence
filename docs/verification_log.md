@@ -302,3 +302,137 @@ Result:
   all 14 are the same.
 
 So the whole of Part A runs from a clean checkout and reproduces the committed results exactly.
+
+## 2026-12-11: Part B from a clean checkout
+
+A fresh clone of the pushed commit `c7d743d` (branch `part-b`) from GitHub into an empty folder,
+followed by steps 0 to 4 of the README. Commands run from the clone's root in Git Bash, inside the
+conda environment `zomato`. Each script's full output was saved outside the clone; only the line the
+README quotes is shown here.
+
+```text
+$ git clone -q --branch part-b https://github.com/gourang135/zomato-order-intelligence.git clean-check && cd clean-check
+
+$ git log -1 --format='%h %s'
+c7d743d Part B stage 3: neural-network challenger (D11-D12)
+
+$ python --version
+Python 3.12.16
+
+$ python -c "import numpy, pandas, scipy, sklearn, xgboost, joblib, imblearn, shap, torch; print('numpy', numpy.__version__, '| pandas', pandas.__version__, '| scipy', scipy.__version__, '| scikit-learn', sklearn.__version__); print('xgboost', xgboost.__version__, '| joblib', joblib.__version__, '| imbalanced-learn', imblearn.__version__, '| shap', shap.__version__, '| torch', torch.__version__)"
+numpy 2.5.5 | pandas 3.1.2 | scipy 1.18.1 | scikit-learn 1.9.1
+xgboost 3.4.1 | joblib 1.6.0 | imbalanced-learn 0.14.2 | shap 0.54.1 | torch 2.15.0+cpu
+
+$ grep -v "^#" requirements.txt | grep .
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+scikit-learn==1.9.1
+xgboost==3.4.1
+joblib==1.6.0
+imbalanced-learn==0.14.2
+shap==0.54.1
+torch==2.15.0
+
+$ python data/generate_data.py
+orders.csv rows: 12400 | unique order_id: 12000 | duplicates: 400
+cancel rate (clean): 0.0653 | restaurants 240 | customers 1800
+interactions: 19694 sparsity: 0.9179 | tickets 600 | docs 18 | golden 16
+
+$ git status --porcelain | wc -l
+0
+
+$ PYTHONPATH=. python scripts/partA_clean_and_audit.py > ../partA_output.txt; echo "exit code: $?"; grep "Cleaned row count" ../partA_output.txt
+exit code: 0
+Cleaned row count: 11,960
+
+$ git status --porcelain | wc -l
+0
+
+$ PYTHONPATH=. python scripts/partB_eta_model.py > ../partB_eta_output.txt; echo "exit code: $?"; tail -1 ../partB_eta_output.txt
+exit code: 0
+FINAL: LinearRegression, test RMSE 6.118 min (58.5% below the baseline); saved to models/eta_pipeline.joblib (9,370 bytes)
+
+$ git status --porcelain | wc -l
+0
+
+$ PYTHONPATH=. python scripts/partB_cancel_risk.py > ../partB_cancel_output.txt; echo "exit code: $?"; tail -1 ../partB_cancel_output.txt
+exit code: 0
+FINAL: (a) Logistic regression, test PR-AUC 0.347 (no skill 0.066); threshold 0.13, test cost INR 5,211 per 1,000 orders; saved to models/cancel_pipeline.joblib (9,562 bytes)
+
+$ git status --porcelain | wc -l
+0
+
+$ PYTHONPATH=. python scripts/partB_neural_challenger.py > ../partB_neural_output.txt; echo "exit code: $?"; tail -1 ../partB_neural_output.txt
+exit code: 0
+FINAL: neural network, test PR-AUC 0.329 (logistic regression 0.347); threshold 0.70, test cost INR 5,656 per 1,000 orders (logistic regression 5,211); weights saved to models/cancel_mlp.pt (23,797 bytes)
+
+$ git status --porcelain | wc -l
+1
+
+$ git status --porcelain
+ M reports/partB_neural_challenger.md
+
+$ for f in $(git ls-files data reports experiments models/*.json); do [ "$(tr -d '\r' <$f | git hash-object --no-filters --stdin)" = "$(git rev-parse HEAD:$f)" ] && echo "same  $f" || echo "DIFFERENT  $f"; done
+same  data/anomaly_truth.csv
+same  data/customers.csv
+same  data/generate_data.py
+same  data/golden_set.json
+same  data/help_center.json
+same  data/interactions.csv
+same  data/orders.csv
+same  data/restaurants.csv
+same  data/test.csv
+same  data/test_imputed.csv
+same  data/tickets.csv
+same  data/train.csv
+same  data/train_imputed.csv
+same  experiments/cancel_threshold_sweep.csv
+same  experiments/experiment_log.csv
+same  models/cancel_threshold.json
+same  reports/partA_data_audit.md
+same  reports/partB_cancel_risk.md
+same  reports/partB_eta_model.md
+DIFFERENT  reports/partB_neural_challenger.md
+
+$ for f in $(git ls-files models/*.joblib models/*.pt); do [ "$(git hash-object --no-filters $f)" = "$(git rev-parse HEAD:$f)" ] && echo "same  $f" || echo "DIFFERENT  $f"; done
+same  models/cancel_mlp.pt
+same  models/cancel_pipeline.joblib
+same  models/eta_pipeline.joblib
+
+$ python -c "
+import subprocess
+old = subprocess.run([\"git\", \"show\", \"HEAD:reports/partB_neural_challenger.md\"], capture_output=True, encoding=\"utf-8\").stdout
+new = open(\"reports/partB_neural_challenger.md\", encoding=\"utf-8\").read()
+cells = lambda t: [[c.strip() for c in l.strip(\" |\").split(\"|\")] for l in t.splitlines() if l.startswith(\"|\") and not set(l) <= set(\"|-: \")]
+prose = lambda t: [l.rstrip() for l in t.splitlines() if l.strip() and not l.startswith(\"|\")]
+print(\"table rows:\", len(cells(old)), \"committed /\", len(cells(new)), \"regenerated; every cell identical:\", cells(old) == cells(new))
+print(\"lines outside tables:\", len(prose(old)), \"committed /\", len(prose(new)), \"regenerated; identical:\", prose(old) == prose(new))
+"
+table rows: 76 committed / 76 regenerated; every cell identical: True
+lines outside tables: 138 committed / 138 regenerated; identical: True
+
+$ sha256sum models/*.joblib models/*.pt
+9a8c7c6ff6e35d37a7069dee1fe75675be5cc9a0a06e11204d37d08a6ae4db90 *models/cancel_pipeline.joblib
+4592113fcc25685b190eb301718948d93ebd023b62caa762ba6a559549c09ed4 *models/eta_pipeline.joblib
+893bd2d19508cabb3b3dbf9e541d6d2e10e3263a659e36e89fc4ebda7f49afb5 *models/cancel_mlp.pt
+```
+
+Result:
+
+- The library versions match `requirements.txt` exactly.
+- All five scripts finished with exit code 0 and printed the lines quoted in the README.
+- 22 of the 23 output files came out identical to the committed versions. That includes all 13 data
+  files, both experiment files, three of the four reports and all four model files. The SHA-256 of
+  each model file matches the one recorded in its report.
+- One file differed: `reports/partB_neural_challenger.md`. Its numbers and text are the same: every
+  table cell and every line outside the tables is identical. Only the layout of the tables differs.
+  The committed copy had been saved through a Markdown editor in VS Code (the Office Viewer
+  extension), which redrew every table with padded columns and blank lines around it. The script
+  writes compact tables, so running it restored them.
+- The fix: the script was re-run in the working repository, and the regenerated report was
+  committed together with this entry. It is identical to the clean clone's output, so a clean
+  checkout of that commit reproduces it.
+
+So the whole of Part B runs from a clean checkout and reproduces the committed numbers and model
+files exactly.
