@@ -382,5 +382,6 @@ of all 1,800 customers (`reports/partC_customer_intelligence.md`, section 1.2).
 **Decision.** Option A: K = 3. Sections 2 and later of the report use the three-segment K-Means model
 (`KMeans(n_clusters=3, n_init=10, random_state=42)`).
 
-**Reason.** I chose K = 3 because the WCSS saves about 74.9% compared to other segments, and the Dunn
-index at K = 3 has the highest value, 0.334.
+**Reason.** I chose K = 3 because the Dunn index at K = 3 has the highest value, 0.334. The WCSS drops
+by 74.9% from K = 2 to K = 3, and each cluster after K = 3 cuts it by only 10% or less. So, with this,
+we understand that K = 3 is the elbow.
