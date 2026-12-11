@@ -139,8 +139,8 @@ against order frequency and promo use (−0.42, −0.52), so it splits the two a
 late-night premium spenders at +2.23, the promo-driven regulars at −1.27. On this map the three centres
 are far apart, which agrees with the clear gaps behind decision D13.
 
-**Limitation of PCA for these data (draft, to rewrite in your own words; two sentences)** With only four
-features, PCA reduces little here: keeping 95 percent of the variance needs three of the four
-components, while the two-dimensional map keeps 93.9 percent. The 6.1 percent it drops is mostly PC3,
-which sets monthly orders (+0.72) against promo share (−0.68), so the map blurs the difference between
-a frequent customer who rarely uses promos and a less frequent one who uses many.
+**Limitation of PCA for these data** With only four features, PCA does not reduce much here: we
+need three of the four components to keep 95% of the variance, and the two-dimensional map keeps
+only 93.9%. Most of the 6.1% that the map loses is in PC3, where monthly orders have a weight
+of +0.72 and promo share has −0.68, so a customer who orders often and rarely uses promos may
+look close on the map to a customer who orders less often and uses many promos.
