@@ -436,3 +436,111 @@ Result:
 
 So the whole of Part B runs from a clean checkout and reproduces the committed numbers and model
 files exactly.
+
+## 2026-12-12: Part C from a clean checkout
+
+A fresh clone of the pushed commit `7db9c80` (branch `part-c`; `main` points to the same commit) from
+GitHub into an empty folder, followed by steps 0, 1, 5, 6 and 7 of the README. Steps 2 to 4 (Part B)
+were left out: Part C reads only the data files and Part A's outputs, and the `git diff` below shows
+that Part C changed no file of Part A or Part B except the shared `README.md` and `docs/decisions.md`,
+so the Part B test of 2026-12-11 still holds. Commands run from the clone's root in Git Bash, with the
+conda environment `zomato` first on the path. Each script's full output was saved outside the clone;
+only the line the README quotes is shown here.
+
+```text
+$ git clone -q --branch part-c https://github.com/gourang135/zomato-order-intelligence.git clean-check && cd clean-check
+
+$ git log -1 --format='%h %s'
+7db9c80 Part C task 5: item-based collaborative filtering
+
+$ git diff --name-only faa72fc HEAD
+README.md
+docs/decisions.md
+reports/partC_customer_intelligence.md
+scripts/partC_anomalies.py
+scripts/partC_recommender.py
+scripts/partC_segmentation.py
+src/anomalies.py
+src/recommender.py
+src/segmentation.py
+
+$ python --version
+Python 3.12.16
+
+$ python -c "import numpy, pandas, scipy, sklearn; print('numpy', numpy.__version__, '| pandas', pandas.__version__, '| scipy', scipy.__version__, '| scikit-learn', sklearn.__version__)"
+numpy 2.5.5 | pandas 3.1.2 | scipy 1.18.1 | scikit-learn 1.9.1
+
+$ grep -E '^(numpy|pandas|scipy|scikit-learn)==' requirements.txt
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+scikit-learn==1.9.1
+
+$ python data/generate_data.py
+orders.csv rows: 12400 | unique order_id: 12000 | duplicates: 400
+cancel rate (clean): 0.0653 | restaurants 240 | customers 1800
+interactions: 19694 sparsity: 0.9179 | tickets 600 | docs 18 | golden 16
+
+$ git status --porcelain | wc -l
+0
+
+$ PYTHONPATH=. python scripts/partA_clean_and_audit.py > ../partA_output.txt; echo "exit code: $?"; grep "Cleaned row count" ../partA_output.txt
+exit code: 0
+Cleaned row count: 11,960
+
+$ git status --porcelain | wc -l
+0
+
+$ PYTHONPATH=. python scripts/partC_segmentation.py > ../partC_segmentation_output.txt; echo "exit code: $?"; tail -1 ../partC_segmentation_output.txt
+exit code: 0
+FINAL: K = 3 (decision D13), WCSS 900.64 (74.9% below K = 2), Dunn index 0.3342; segment sizes 842, 620, 338; PCA needs 3 components for 95% of the variance (2 keep 93.9%)
+
+$ git status --porcelain | wc -l
+0
+
+$ PYTHONPATH=. python scripts/partC_anomalies.py > ../partC_anomalies_output.txt; echo "exit code: $?"; tail -1 ../partC_anomalies_output.txt
+exit code: 0
+FINAL: anomaly detection on 11,960 orders, 120 known anomalies; (a) F1 1.000 (120 flagged); (b) F1 0.870 (156 flagged); (c) F1 0.975 (120 flagged); forest F1 at contamination 0.005: 0.667, 0.01: 0.975, 0.02: 0.667; deployed: z-score (decision D14)
+
+$ git status --porcelain | wc -l
+0
+
+$ PYTHONPATH=. python scripts/partC_recommender.py > ../partC_recommender_output.txt; echo "exit code: $?"; tail -1 ../partC_recommender_output.txt
+exit code: 0
+FINAL: sparsity 0.9178; test RMSE global mean 1.1751, item-based 1.0055; top 5: user 1 71, 58, 56, 46, 6; user 2 42, 68, 10, 8, 59; user 3 1, 11, 12, 13, 14
+
+$ git status --porcelain | wc -l
+0
+
+$ for f in $(git ls-files data reports/partA_data_audit.md reports/partC_customer_intelligence.md); do [ "$(tr -d '\r' <$f | git hash-object --no-filters --stdin)" = "$(git rev-parse HEAD:$f)" ] && echo "same  $f" || echo "DIFFERENT  $f"; done
+same  data/anomaly_truth.csv
+same  data/customers.csv
+same  data/generate_data.py
+same  data/golden_set.json
+same  data/help_center.json
+same  data/interactions.csv
+same  data/orders.csv
+same  data/restaurants.csv
+same  data/test.csv
+same  data/test_imputed.csv
+same  data/tickets.csv
+same  data/train.csv
+same  data/train_imputed.csv
+same  reports/partA_data_audit.md
+same  reports/partC_customer_intelligence.md
+```
+
+Result:
+
+- The versions of the four libraries Part C uses match `requirements.txt` exactly.
+- All five scripts finished with exit code 0 and printed the lines quoted in the README.
+- After every step, `git status` showed no change: each file a script rewrote came out exactly as
+  committed. The last command confirms it without the CR characters: all 13 data files, Part A's
+  report and the Part C report are identical to the committed versions.
+- The checks inside the Part C scripts all passed (a failed check stops a script with a non-zero exit
+  code). Among them: WCSS by hand against scikit-learn, the D13 and segment-name checks, the PCA ratios
+  summing to 1, the forest's scores being the same at every contamination level, precision, recall,
+  F1 and cosine similarity by hand against scikit-learn, and the three top-5 lists against the brief's
+  reference run.
+
+So the whole of Part C runs from a clean checkout and reproduces the committed results exactly.
