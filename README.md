@@ -6,12 +6,21 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 
 > Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
-> segmentation, anomaly detection and restaurant recommendation) is done.
+> segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant)
+> is in progress: task 1 (ticket triage) is done.
 
 ## Environment
 
 - Python 3.12 (conda environment `zomato`), CPU only, Windows 11.
-- Exact library versions are pinned in `requirements.txt`.
+- Exact library versions are pinned in `requirements.txt`. Stack: the standard one (Windows 11,
+  Python 3.12, NumPy 2, the CPU build of PyTorch 2.15), not the Intel Mac combination.
+- Part D runs free, open-source models locally on CPU. Each is downloaded once from the Hugging Face
+  hub and then works offline. The language model (ticket triage, grounded answers, judge) is
+  `Qwen/Qwen2.5-0.5B-Instruct`, about 1 GB, with its revision pinned in `app/llm.py`. This machine
+  runs it, so no stub model is used. The embedding model and the cross-encoder are named here when
+  tasks 2 and 3 add them.
+- Models go into the Hugging Face cache. Set the environment variable `HF_HOME` to choose where (this
+  project used `D:\hf_cache`); otherwise it is `~/.cache/huggingface`.
 
 ```bash
 conda create -n zomato python=3.12 -y
@@ -34,6 +43,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 5. Part C, tasks 1 and 2: customer segmentation | `PYTHONPATH=. python scripts/partC_segmentation.py` (about 5 seconds on CPU) | last line: `FINAL: K = 3 (decision D13), WCSS 900.64 (74.9% below K = 2), Dunn index 0.3342; segment sizes 842, 620, 338; PCA needs 3 components for 95% of the variance (2 keep 93.9%)` |
 | 6. Part C, tasks 3 and 4: anomaly detection | `PYTHONPATH=. python scripts/partC_anomalies.py` (about 3 seconds on CPU) | last line: `FINAL: anomaly detection on 11,960 orders, 120 known anomalies; (a) F1 1.000 (120 flagged); (b) F1 0.870 (156 flagged); (c) F1 0.975 (120 flagged); forest F1 at contamination 0.005: 0.667, 0.01: 0.975, 0.02: 0.667; deployed: z-score (decision D14)` |
 | 7. Part C, task 5: restaurant recommendation | `PYTHONPATH=. python scripts/partC_recommender.py` (about 5 seconds on CPU) | last line: `FINAL: sparsity 0.9178; test RMSE global mean 1.1751, item-based 1.0055; top 5: user 1 71, 58, 56, 46, 6; user 2 42, 68, 10, 8, 59; user 3 1, 11, 12, 13, 14` |
+| 8. Part D, task 1: ticket triage | `PYTHONPATH=. python scripts/partD_triage.py` (about 7 minutes on CPU; the first run also downloads the language model, about 1 GB) | last line: `FINAL: zero-shot accuracy 0.770 (invalid 0.000), few-shot accuracy 0.990 (invalid 0.000) on the same 100 tickets` |
 
 ### Part A outputs
 
@@ -102,6 +112,16 @@ section 5 of `reports/partC_customer_intelligence.md`. The code lives in `src/re
 cosine similarity computed by hand and checked against scikit-learn, the brief's neighbour rule, RMSE
 and the top-5 lists). The test RMSE values use a fit on the training ratings only; the top-5 lists
 use a refit on all ratings, and the script stops if they differ from the brief's reference run.
+
+### Part D, ticket triage outputs
+
+`scripts/partD_triage.py` reads `data/tickets.csv` and the two templates
+`prompts/triage_zero_shot.txt` and `prompts/triage_few_shot.txt`, and writes the generated tables of
+section 1 of `reports/partD_support_assistant.md`. `classify_ticket(text, prompt)` lives in
+`app/triage.py` (filling the template, the strict JSON parser and the label check); the local model and
+its greedy decoding live in `app/llm.py`. The script asserts that no few-shot example text occurs in
+the 100 evaluation tickets, and that `generate()` gives the same replies as greedy decoding written out
+by hand.
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this
