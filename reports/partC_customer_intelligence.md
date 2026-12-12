@@ -279,11 +279,11 @@ Skewness of `order_value_inr` in Part A (training set, `src/analysis.py`): **10.
 
 **Decision D14: the z-score rule** (`docs/decisions.md`).
 
-**Deployment and the limits of the z-score rule (draft, to rewrite in your own words; at most 120
-words)** I would deploy the z-score rule. It flags all 120 anomalies with no false alarm (F1 1.000),
-ahead of the isolation forest (0.975) and the IQR rule (0.870), and needs no guess of the anomaly
-share, unlike the forest (F1 0.667 at 0.005 and 0.02). A z-score rule fails on strongly skewed data,
-where ordinary large values pass 3 SD, and when many extreme values inflate the mean and SD so that
-anomalies hide below the cut-off (masking). Here the skew is present (10.578 in Part A) and the
-giant baskets inflate the SD about six-fold (432 to 2,721), but no anomaly is masked, because these
-anomalies are extreme: the smallest still has z = 4.87.
+**Deployment and the limits of the z-score rule** I would deploy the z-score rule. It flags all 120
+anomalies with no false alarms (F1 1.000), ahead of the isolation forest (0.975) and the IQR rule
+(0.870). Unlike the forest, it needs no guess of the anomaly share; with a wrong guess (0.005 or
+0.02), the forest drops to F1 0.667. A z-score rule fails on strongly skewed data, where normal
+large values pass 3 SD, and under masking, where many extreme values raise the mean and SD until
+anomalies fall below the cut-off. Both risks exist here: the skew is 10.578 (Part A), and giant
+baskets raise the SD about six times (432 to 2,721). Still, no anomaly is masked, because even the
+smallest has z = 4.87.
