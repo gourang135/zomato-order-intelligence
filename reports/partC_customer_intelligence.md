@@ -231,3 +231,59 @@ already carrying 7 orders), so 3 anomalies with scores just above its threshold 
 three: these anomalies are easy. Every one has 25 or more items and every normal order has 6 or fewer,
 so the single rule "items > 6" would also be perfect. Real abnormal orders are rarely this well
 separated.
+
+## 4. Sensitivity and limits (task 4)
+
+### 4.1 The isolation forest at three contamination levels
+
+The same forest (same seed, so the same trees and the same scores; the script checks this) with three
+thresholds. Contamination is the share of orders flagged, so it is a guess of how many anomalies there
+are: 0.005, 0.01 and 0.02 of 11,960 orders are about 60, 120 and 239.
+
+<!-- BEGIN generated:anomaly_sensitivity -->
+| Contamination | Threshold (raw score) | Flagged | True positives | False positives | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| 0.0050 | -0.7081 | 60 | 60 | 0 | 1.0000 | 0.5000 | 0.6667 |
+| 0.0100 | -0.6574 | 120 | 117 | 3 | 0.9750 | 0.9750 | 0.9750 |
+| 0.0200 | -0.5842 | 240 | 120 | 120 | 0.5000 | 1.0000 | 0.6667 |
+<!-- END generated:anomaly_sensitivity -->
+
+### 4.2 When does the z-score rule fail?
+
+The z-score rule measures distance from the mean in standard deviations. Two conditions break it:
+
+- **Strong skew.** With a long right tail, ordinary large values sit many standard deviations above the
+  mean, so a cut-off at 3 SD flags normal orders.
+- **Masking.** Many extreme values pull the mean up and inflate the standard deviation. The cut-off
+  rises with them, and extreme values can end up below it, unflagged.
+
+The evidence for these data: Part A's skewness, and the rule computed on all orders next to the same
+rule computed on the normal orders alone.
+
+<!-- BEGIN generated:zscore_conditions -->
+Skewness of `order_value_inr` in Part A (training set, `src/analysis.py`): **10.578**.
+
+| Measure | All orders (what the rule sees) | Normal orders only (anomalies removed with the truth file) |
+|---|---|---|
+| Skewness | 10.457 | 0.585 |
+| Mean | 1,019.23 | 758.64 |
+| Standard deviation | 2,721.37 | 432.48 |
+| Upper cut-off (mean + 3 SD) | 9,183.34 | 2,056.08 |
+| Normal orders above the cut-off | 0 | 34 |
+| Anomalies at or below the cut-off (missed) | 0 | 0 |
+| z of the largest normal order | 0.63 | 4.58 |
+| z of the smallest anomaly | 4.87 | 31.23 |
+<!-- END generated:zscore_conditions -->
+
+### 4.3 Which method to deploy
+
+**Decision D14: the z-score rule** (`docs/decisions.md`).
+
+**Deployment and the limits of the z-score rule (draft, to rewrite in your own words; at most 120
+words)** I would deploy the z-score rule. It flags all 120 anomalies with no false alarm (F1 1.000),
+ahead of the isolation forest (0.975) and the IQR rule (0.870), and needs no guess of the anomaly
+share, unlike the forest (F1 0.667 at 0.005 and 0.02). A z-score rule fails on strongly skewed data,
+where ordinary large values pass 3 SD, and when many extreme values inflate the mean and SD so that
+anomalies hide below the cut-off (masking). Here the skew is present (10.578 in Part A) and the
+giant baskets inflate the SD about six-fold (432 to 2,721), but no anomaly is masked, because these
+anomalies are extreme: the smallest still has z = 4.87.

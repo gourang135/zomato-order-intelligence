@@ -385,3 +385,37 @@ of all 1,800 customers (`reports/partC_customer_intelligence.md`, section 1.2).
 **Reason.** I chose K = 3 because the Dunn index at K = 3 has the highest value, 0.334. The WCSS drops
 by 74.9% from K = 2 to K = 3, and each cluster after K = 3 cuts it by only 10% or less. So, with this,
 we understand that K = 3 is the elbow.
+
+## D14. Part C, task 4: which anomaly detector to deploy
+
+**Question.** Task 4 asks which of the three anomaly detectors of task 3 to deploy, judging from the
+results table.
+
+**Options considered.**
+
+| Option | Method |
+|---|---|
+| A | z-score rule on `order_value_inr` (absolute z above 3) |
+| B | Isolation forest on five features, contamination 0.01 |
+| C | IQR rule on `order_value_inr` (1.5 x IQR) |
+
+**Evidence.** All 11,960 cleaned orders, scored against the 120 orders of `anomaly_truth.csv`
+(`reports/partC_customer_intelligence.md`, sections 3.3 and 4.1).
+
+| Option | Flagged | True positives | False positives | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|
+| A | 120 | 120 | 0 | 1.0000 | 1.0000 | 1.0000 |
+| B | 120 | 117 | 3 | 0.9750 | 0.9750 | 0.9750 |
+| C | 156 | 120 | 36 | 0.7692 | 1.0000 | 0.8696 |
+
+The isolation forest at other contamination levels: F1 0.6667 at 0.005 (60 flagged, recall 0.5) and
+0.6667 at 0.02 (240 flagged, precision 0.5).
+
+**Decision.** Option A: the z-score rule.
+
+**Reason.** I chose the z-score because it catches all 120 anomalies and raises no false positives. So
+its F1 score is 1, and this is better than the IQR rule and the isolation forest. The IQR rule raises
+36 false alarms, and the isolation forest has 3 false alarms and 3 missed anomalies. Also, the
+isolation forest only scores well when the contamination equals the true share of anomalies, and if
+the guess is half that or double that, its F1 drops to 0.667. The z-score needs no such guess, and it
+also works without knowing how many anomalies there are.

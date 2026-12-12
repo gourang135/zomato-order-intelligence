@@ -56,8 +56,8 @@ def iqr_flags(values: pd.Series, factor: float = IQR_FACTOR) -> tuple[pd.Series,
     return (values < low) | (values > high), cut
 
 
-def isolation_forest_flags(orders: pd.DataFrame, contamination: float, seed: int) -> tuple[pd.Series, np.ndarray]:
-    """Flag orders with an isolation forest on FOREST_FEATURES; also return every order's score.
+def isolation_forest_flags(orders: pd.DataFrame, contamination: float, seed: int) -> tuple[pd.Series, IsolationForest]:
+    """Flag orders with an isolation forest on FOREST_FEATURES; also return the fitted forest.
 
     The forest grows 100 random trees, each splitting a sample of 256 orders on random features at
     random cut points. An order that is very different from the rest is cut off from the others in
@@ -68,9 +68,8 @@ def isolation_forest_flags(orders: pd.DataFrame, contamination: float, seed: int
     X = orders[FOREST_FEATURES]
     forest = IsolationForest(contamination=contamination, random_state=seed).fit(X)
     flags = pd.Series(forest.predict(X) == -1, index=orders.index)  # predict: -1 abnormal, 1 normal
-    scores = forest.decision_function(X)                            # below 0 means flagged
-    assert (flags == (scores < 0)).all()
-    return flags, scores
+    assert (flags == (forest.decision_function(X) < 0)).all()      # a score below 0 means flagged
+    return flags, forest
 
 
 def score(flags: pd.Series, truth: pd.Series) -> dict:
