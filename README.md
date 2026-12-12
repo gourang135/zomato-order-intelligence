@@ -6,7 +6,7 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 
 > Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
-> intelligence) is under way: tasks 1 to 4, customer segmentation, PCA and anomaly detection, are done.
+> segmentation, anomaly detection and restaurant recommendation) is done.
 
 ## Environment
 
@@ -33,6 +33,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 4. Part B, Stage 3: neural-network challenger | `PYTHONPATH=. python scripts/partB_neural_challenger.py` (about 30 seconds on CPU; needs Stage 2's `models/cancel_pipeline.joblib`) | last line: `FINAL: neural network, test PR-AUC 0.329 (logistic regression 0.347); threshold 0.70, test cost INR 5,656 per 1,000 orders (logistic regression 5,211); weights saved to models/cancel_mlp.pt (23,797 bytes)` |
 | 5. Part C, tasks 1 and 2: customer segmentation | `PYTHONPATH=. python scripts/partC_segmentation.py` (about 5 seconds on CPU) | last line: `FINAL: K = 3 (decision D13), WCSS 900.64 (74.9% below K = 2), Dunn index 0.3342; segment sizes 842, 620, 338; PCA needs 3 components for 95% of the variance (2 keep 93.9%)` |
 | 6. Part C, tasks 3 and 4: anomaly detection | `PYTHONPATH=. python scripts/partC_anomalies.py` (about 3 seconds on CPU) | last line: `FINAL: anomaly detection on 11,960 orders, 120 known anomalies; (a) F1 1.000 (120 flagged); (b) F1 0.870 (156 flagged); (c) F1 0.975 (120 flagged); forest F1 at contamination 0.005: 0.667, 0.01: 0.975, 0.02: 0.667; deployed: z-score (decision D14)` |
+| 7. Part C, task 5: restaurant recommendation | `PYTHONPATH=. python scripts/partC_recommender.py` (about 5 seconds on CPU) | last line: `FINAL: sparsity 0.9178; test RMSE global mean 1.1751, item-based 1.0055; top 5: user 1 71, 58, 56, 46, 6; user 2 42, 68, 10, 8, 59; user 3 1, 11, 12, 13, 14` |
 
 ### Part A outputs
 
@@ -92,6 +93,15 @@ five features, and precision, recall and F1 computed by hand and checked against
 script also reruns the forest at three contamination levels and sets the z-score rule's inputs on all
 orders next to those on the normal orders alone. Decision D14 (deploy the z-score rule) is in
 `docs/decisions.md`.
+
+### Part C, recommendation outputs
+
+`scripts/partC_recommender.py` reads `data/interactions.csv` and writes the generated tables of
+section 5 of `reports/partC_customer_intelligence.md`. The code lives in `src/recommender.py`
+(sparsity, the random 80/20 split of the ratings, user means and mean-centred ratings, item-item
+cosine similarity computed by hand and checked against scikit-learn, the brief's neighbour rule, RMSE
+and the top-5 lists). The test RMSE values use a fit on the training ratings only; the top-5 lists
+use a refit on all ratings, and the script stops if they differ from the brief's reference run.
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this
