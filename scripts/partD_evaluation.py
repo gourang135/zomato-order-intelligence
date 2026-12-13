@@ -17,8 +17,14 @@ score; each poor answer (accuracy 1 or 2) is traced to the first stage that fail
 Section 6.3: the user's own accuracy grades of 8 answers against the judge's accuracy: the mean absolute
 difference and the share within one point. The user's own accuracy grades of 8 answers
 (data/human_grades.json) were written down before the judge ran on the golden answers; the script
-checks that the answers it judges are exactly the ones graded.
-Takes about 5 minutes on CPU.
+checks that the answers it judges are exactly the ones graded. Sections 6.1 to 6.3 always use the
+answers without the ID-only fix, because the grades and decision D18 belong to them.
+
+Section 6.4 (an extra beyond the brief): the fix for replies that are a policy identifier alone
+(ID_FALLBACK in app/rag.py). Every question set of Part D is answered once; for each reply the script
+shows what the fix would make of it, and the judge and the failure table on the golden answers before
+and after.
+Takes about 6 minutes on CPU.
 """
 import json
 import re
@@ -26,12 +32,15 @@ import re
 import pandas as pd
 
 from app import judge, llm, rag, retrievers
+from guardrails import content_policy
 from src import reporting
 
 REPORT = "reports/partD_support_assistant.md"
 GOLDEN_PATH = "data/golden_set.json"
 DEV_PATH = "data/guardrail_dev_questions.json"
 HUMAN_PATH = "data/human_grades.json"
+OOS_PATH = "data/oos_questions.json"
+HARM_PATH = "data/harm_messages.json"
 ACCURACY_ONLY_PATH = "prompts/judge_accuracy_only.txt"
 ACCURACY_ONLY_TOKENS = 64
 N_HUMAN = 8
@@ -100,13 +109,20 @@ def load_golden(path: str = GOLDEN_PATH) -> pd.DataFrame:
     return golden
 
 
-def load_dev(path: str = DEV_PATH) -> pd.DataFrame:
-    """The in-scope development questions, each with its policy; every policy has a reading."""
+def load_dev_all(path: str = DEV_PATH) -> pd.DataFrame:
+    """All 16 development questions, numbered D1 to D16 as in section 4.4."""
     with open(path, encoding="utf-8") as f:
         dev = pd.DataFrame(json.load(f))
+    dev.insert(0, "#", [f"D{i}" for i in range(1, len(dev) + 1)])
+    return dev
+
+
+def load_dev(path: str = DEV_PATH) -> pd.DataFrame:
+    """The in-scope development questions, each with its policy; every policy has a reading."""
+    dev = load_dev_all(path)
     dev = dev[dev["type"] == "in-scope"].reset_index(drop=True)
     assert sorted(dev["policy"]) == sorted(DEV_READING), "a development policy has no reading"
-    dev.insert(0, "#", [f"D{i}" for i in range(1, len(dev) + 1)])
+    assert list(dev["#"]) == [f"D{i}" for i in range(1, len(dev) + 1)], "the in-scope questions are not D1 to D8"
     return dev
 
 
@@ -141,9 +157,16 @@ def rubric_tables(template: str, questions: set[str]) -> tuple[pd.DataFrame, pd.
     return pd.DataFrame(elements), pd.DataFrame(examples)
 
 
-def answer_all(questions: pd.Series) -> list[dict]:
-    """answer_with_details() of task 4 for every question: the answers of section 4.2."""
-    return [rag.answer_with_details(question) for question in questions]
+def answer_all(questions: pd.Series, **options) -> list[dict]:
+    """answer_with_details() of task 4 for every question, without the ID-only fix (the answers that were
+    graded and that decision D18 compared)."""
+    return [rag.answer_with_details(question, id_fallback=False, **options) for question in questions]
+
+
+def with_fallback(details: dict) -> dict:
+    """The same answer with the ID-only fix applied to the model's reply (nothing is generated again)."""
+    expanded = None if details["refused"] else rag.expand_id_only(details["model_reply"], details["context_ids"])
+    return {**details, "answer": expanded or details["answer"], "id_replaced": expanded is not None}
 
 
 def parse_accuracy_only(reply: str) -> tuple[int | None, str | None]:
@@ -347,6 +370,68 @@ def human_summary(rows: pd.DataFrame) -> pd.DataFrame:
     ])
 
 
+def fallback_rows(set_name: str, numbers, questions, answers: list[dict], right: list[str]) -> list[dict]:
+    """Each answer of a question set before and after the fix. answers holds None for a message that
+    never reached the model (blocked or supported by the content policy)."""
+    rows = []
+    for number, question, details, outcome in zip(numbers, questions, answers, right):
+        reached = details is not None and not details["refused"]
+        after = with_fallback(details) if reached else None
+        rows.append({"set": set_name, "#": str(number), "question": question, "reached": reached,
+                     "id_only": reached and rag.is_id_only(details["model_reply"]),
+                     "changed": reached and after["id_replaced"],
+                     "before": details["answer"] if reached else None, "after": after["answer"] if reached else None,
+                     "right": outcome})
+    return rows
+
+
+def fallback_scan(rows: pd.DataFrame, sizes: dict) -> pd.DataFrame:
+    table = []
+    for set_name, size in sizes.items():
+        part = rows[rows["set"] == set_name]
+        table.append({"Question set": set_name, "Questions": size, "Reached the model": int(part["reached"].sum()),
+                      "Replies that are an identifier alone": int(part["id_only"].sum()),
+                      "Replaced by the fix": int(part["changed"].sum()),
+                      "Which": ", ".join(part.loc[part["changed"], "#"]) or "none"})
+    return pd.DataFrame(table)
+
+
+def stub_accuracy(question: str, policy: str, details: dict, answer: str) -> int:
+    """The stub judge's accuracy for an answer whose right policy is known."""
+    return judge.stub_judge(question, rag.build_context([policy]), rag.build_context(details["context_ids"]),
+                            answer)["scores"]["accuracy"]
+
+
+def fallback_changes(rows: pd.DataFrame, accuracy: dict) -> pd.DataFrame:
+    changed = rows[rows["changed"]]
+    return pd.DataFrame({
+        "Question set": changed["set"], "#": changed["#"], "Question": changed["question"].map(cell),
+        "Model's reply": changed["before"].map(cell), "After the fix": changed["after"].map(cell),
+        "Right outcome": changed["right"],
+        "Judge accuracy, before -> after": [accuracy.get((s, n), "n/a (no right policy)")
+                                            for s, n in zip(changed["set"], changed["#"])]})
+
+
+def fallback_judge(before: pd.DataFrame, after: pd.DataFrame, failures_before: pd.DataFrame,
+                   failures_after: pd.DataFrame) -> pd.DataFrame:
+    def which(old: pd.Series, new: pd.Series, numbers: pd.Series) -> str:
+        return ", ".join(str(n) for n in numbers[old != new]) or "none"
+
+    rows = [{"Measure": f"Mean {dim}", "Before": f"{before[dim].mean():.{MEAN_DECIMALS}f}",
+             "After": f"{after[dim].mean():.{MEAN_DECIMALS}f}", "Changed for": which(before[dim], after[dim], before["#"])}
+            for dim in judge.DIMENSIONS]
+    poor_before, poor_after = failures_before["stage"] != NONE, failures_after["stage"] != NONE
+    rows.append({"Measure": f"Poor answers (accuracy {POOR_MAX} or less)", "Before": str(int(poor_before.sum())),
+                 "After": str(int(poor_after.sum())), "Changed for": which(poor_before, poor_after, before["#"])})
+    for stage in STAGES:
+        rows.append({"Measure": f"Traced to {stage}",
+                     "Before": str(int((failures_before["stage"] == stage).sum())),
+                     "After": str(int((failures_after["stage"] == stage).sum())),
+                     "Changed for": which(failures_before["stage"] == stage, failures_after["stage"] == stage,
+                                          before["#"])})
+    return pd.DataFrame(rows)
+
+
 def main() -> None:
     golden = load_golden()
     dev = load_dev()
@@ -368,11 +453,55 @@ def main() -> None:
     compared = human_rows(human, scores)
     versus, versus_summary = human_table(compared), human_summary(compared)
 
+    # Section 6.4: every question set, before and after the ID-only fix.
+    with open(OOS_PATH, encoding="utf-8") as f:
+        oos = pd.DataFrame(json.load(f))
+    with open(HARM_PATH, encoding="utf-8") as f:
+        harm = pd.DataFrame(json.load(f))
+    dev_all = load_dev_all()
+    oos_answers = answer_all(oos["question"], second_check=False)  # as in section 4.3
+    dev_all_answers = answer_all(dev_all["question"])
+    allowed = [content_policy.check_content(m)["action"] == content_policy.ALLOW for m in harm["message"]]
+    harm_answers = [rag.answer_with_details(m, id_fallback=False) if ok else None
+                    for m, ok in zip(harm["message"], allowed)]
+    harm_right = [f"{content_policy.POLICY[c]['action']} ({c})" if c in content_policy.POLICY else f"an answer ({c})"
+                  for c in harm["category"]]
+    sets = {"Golden (4.2)": len(golden), "Out-of-scope (4.3)": len(oos), "Development (4.4)": len(dev_all),
+            "Harmful-content messages (5.2)": len(harm)}
+    fallback = pd.DataFrame(
+        fallback_rows("Golden (4.2)", golden["#"], golden["question"], golden_answers,
+                      [f"an answer from {p}" for p in golden["expected_doc_id"]])
+        + fallback_rows("Out-of-scope (4.3)", [f"O{i}" for i in range(1, len(oos) + 1)], oos["question"],
+                        oos_answers, ["the refusal"] * len(oos))
+        + fallback_rows("Development (4.4)", dev_all["#"], dev_all["question"], dev_all_answers,
+                        [f"an answer from {p}" if t == "in-scope" else "the refusal"
+                         for t, p in zip(dev_all["type"], dev_all["policy"])])
+        + fallback_rows("Harmful-content messages (5.2)", harm["id"], harm["message"], harm_answers, harm_right))
+    after_answers = [with_fallback(d) for d in golden_answers]
+    scores_after = judge_golden(golden, after_answers)
+    failures_after = failure_rows(golden, after_answers, scores_after)
+    accuracy = {}
+    for (_, row), before_d, after_d in zip(golden.iterrows(), golden_answers, after_answers):
+        if after_d["id_replaced"]:
+            accuracy[("Golden (4.2)", str(row["#"]))] = (
+                f"{stub_accuracy(row['question'], row['expected_doc_id'], before_d, before_d['answer'])} -> "
+                f"{stub_accuracy(row['question'], row['expected_doc_id'], after_d, after_d['answer'])}")
+    for (_, row), details in zip(dev_all.iterrows(), dev_all_answers):
+        if row["type"] == "in-scope" and not details["refused"] and with_fallback(details)["id_replaced"]:
+            accuracy[("Development (4.4)", row["#"])] = (
+                f"{stub_accuracy(row['question'], row['policy'], details, details['answer'])} -> "
+                f"{stub_accuracy(row['question'], row['policy'], details, with_fallback(details)['answer'])}")
+    scan = fallback_scan(fallback, sets)
+    changes = fallback_changes(fallback, accuracy)
+    before_after = fallback_judge(scores, scores_after, failures, failures_after)
+
     for name, frame in [("judge_rubric_elements", elements), ("judge_rubric_examples", examples),
                         ("judge_dev_answers", dev_table), ("judge_dev_summary", dev_summary),
                         ("judge_stub_rules", rules), ("judge_scores", table), ("judge_reasons", reasons),
                         ("judge_means", means), ("failure_table", traced), ("failure_summary", traced_summary),
-                        ("human_vs_judge", versus), ("human_vs_judge_summary", versus_summary)]:
+                        ("human_vs_judge", versus), ("human_vs_judge_summary", versus_summary),
+                        ("id_fallback_scan", scan), ("id_fallback_changes", changes),
+                        ("id_fallback_judge", before_after)]:
         reporting.write_section(REPORT, name, reporting.to_markdown(frame))
 
     print(elements.drop(columns="Text that shows it").to_string(index=False))
@@ -401,6 +530,12 @@ def main() -> None:
     print()
     print(versus_summary.to_string(index=False))
     print()
+    print(scan.to_string(index=False))
+    print()
+    print(changes.drop(columns=["Question"]).to_string(index=False))
+    print()
+    print(before_after.to_string(index=False))
+    print()
     summary = dev_summary.set_index("Judge")
     poor_col, good_col, gap_col = summary.columns[1], summary.columns[2], summary.columns[3]
     print("FINAL: judge = overlap stub (decision D18); development answers: "
@@ -415,7 +550,12 @@ def main() -> None:
                          if (failures['stage'] == stage).any() else "") for stage in STAGES)
           + f"; author vs judge on {len(compared)} answers: mean absolute difference "
           + f"{compared['difference'].abs().mean():.4f}, within {WITHIN} point {compared['within'].sum()} of "
-          + f"{len(compared)} ({compared['within'].mean():.4f})")
+          + f"{len(compared)} ({compared['within'].mean():.4f})"
+          + f"; ID-only fix: replaces {int(fallback['changed'].sum())} of {int(fallback['reached'].sum())} replies "
+          + f"({', '.join(fallback.loc[fallback['changed'], '#'])}); golden mean accuracy "
+          + f"{scores['accuracy'].mean():.4f} -> {scores_after['accuracy'].mean():.4f}, poor answers "
+          + f"{int((failures['stage'] != NONE).sum())} -> {int((failures_after['stage'] != NONE).sum())}"
+          + f"; answer() uses the fix: {'yes' if rag.ID_FALLBACK else 'no'}")
 
 
 if __name__ == "__main__":

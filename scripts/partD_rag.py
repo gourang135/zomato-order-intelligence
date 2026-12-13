@@ -291,7 +291,8 @@ def answer_table(golden: pd.DataFrame, rows: list[dict]) -> pd.DataFrame:
                       "Expected in the context": "n/a" if row["refused"]
                       else "yes" if expected in row["context_ids"] else "no",
                       "Answer": row["answer"], "Reply tokens": row["tokens"],
-                      "Ended by itself": "yes" if row["ended"] else "no"})
+                      "Ended by itself": "yes" if row["ended"] else "no",
+                      "Identifier-only reply replaced": "yes" if row["id_replaced"] else "no"})
     return pd.DataFrame(table)
 
 
@@ -301,7 +302,8 @@ def oos_answer_table(oos: pd.DataFrame, rows: list[dict]) -> pd.DataFrame:
     return pd.DataFrame([{"#": row["#"], "Type": kind, "Question": row["question"],
                           "Top similarity": row["similarity"],
                           "Guardrail": "refused" if row["refused"] else "answered",  # the threshold alone
-                          "Context, best first": ", ".join(row["context_ids"]), "Answer": row["answer"]}
+                          "Context, best first": ", ".join(row["context_ids"]), "Answer": row["answer"],
+                          "Identifier-only reply replaced": "yes" if row["id_replaced"] else "no"}
                          for row, kind in zip(rows, oos["type"])])
 
 
@@ -316,6 +318,7 @@ def summary_table(answers: pd.DataFrame) -> pd.DataFrame:
     do_not_know = answers["Answer"].str.contains(DO_NOT_KNOW)
     cut_off = answers["Ended by itself"] == "no"
     longest = answers["Reply tokens"].max()
+    replaced = answers["Identifier-only reply replaced"] == "yes"
     rows = [
         ("Golden questions", f"{len(answers)}", ""),
         (f"Refused by the threshold ({rag.THRESHOLD:.2f})", f"{by_threshold.sum()}", numbers(by_threshold)),
@@ -327,6 +330,8 @@ def summary_table(answers: pd.DataFrame) -> pd.DataFrame:
         ('Answers that say they "do not know" or "don\'t know"', f"{do_not_know.sum()}", numbers(do_not_know)),
         (f"Answers cut off at the limit of {rag.MAX_NEW_TOKENS} new tokens", f"{cut_off.sum()}", numbers(cut_off)),
         ("Longest answer, in tokens", f"{longest}", numbers(answers["Reply tokens"] == longest)),
+        ("Replies that were a policy identifier alone, replaced by that policy (section 6.4, "
+         + ("on" if rag.ID_FALLBACK else "off") + ")", f"{replaced.sum()}", numbers(replaced)),
     ]
     return pd.DataFrame(rows, columns=["Measure", "Value", "Questions"])
 
@@ -430,7 +435,7 @@ def main() -> None:
           f"{len(answers)} golden answers (top {rag.CONTEXT_K} re-ranked policies as context): {values.iloc[1]} "
           f"refused by the threshold, {values.iloc[2]} by the cross-encoder check, {values.iloc[3]} answered with "
           f"the expected policy in the context, {values.iloc[4]} say they do not know, {values.iloc[5]} cut off at "
-          f"{rag.MAX_NEW_TOKENS} new tokens")
+          f"{rag.MAX_NEW_TOKENS} new tokens, {values.iloc[7]} identifier-only replies replaced by their policy")
 
 
 if __name__ == "__main__":

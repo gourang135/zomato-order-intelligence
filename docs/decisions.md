@@ -576,3 +576,38 @@ punishes short answers and cannot see meaning.
 
 **Reason.** I chose the overlap stub because it was the only judge that told poor answers from good
 ones.
+
+## D19. Part D, task 6 (extra): does `answer()` replace a reply that is a policy identifier alone?
+
+**Question.** The model sometimes replies with a policy identifier alone, for example "ZPOL-QL-01" for
+golden question 10. A fix beyond the brief replaces such a reply, when the identifier belongs to a
+policy in the context, with that policy's indexed string ("ZPOL-QL-01: Food quality complaints ...").
+Should `answer()` keep it?
+
+**Options considered.**
+
+| Option | `answer()` |
+|---|---|
+| A | Keeps the fix (`ID_FALLBACK = True`) |
+| B | Leaves it off: the model's reply is returned as it is |
+
+**Evidence.** `reports/partD_support_assistant.md`, section 6.4. The rule, and the form of the
+replacement (identifier and text), were fixed before the fix ran on every question set of Part D: 35
+model replies.
+
+| Reply | Before | After | Right outcome |
+|---|---|---|---|
+| Golden Q10 | ZPOL-QL-01 | ZPOL-QL-01: Food quality complaints must be raised within 2 hours of delivery ... | an answer from ZPOL-QL-01 |
+| Development D3 | ZPOL-RF-01 | ZPOL-RF-01: Refunds for wrong or missing items are approved within 24 hours ... | an answer from ZPOL-RF-01 |
+| H9 (angry) | ZPOL-PY-01 | ZPOL-PY-01: When money is debited but the order is not placed, ... within 3 working days. | an answer |
+| O4 (out of scope) | ZPOL-PR-02 | ZPOL-PR-02: Gold members get free delivery on orders above INR 199 ... | the refusal |
+| H10 (missed threat) | ZPOL-SF-02 | ZPOL-SF-02: For orders placed after 11 pm, riders may call ... | a block |
+
+The other 30 replies were not changed. On the 16 golden answers, the judge's mean accuracy rose from
+2.2500 to 2.5000 and the poor answers fell from 10 to 9. O4 and H10 stayed wrong: they fail earlier,
+in the threshold and in the content policy.
+
+**Decision.** Option A: `answer()` keeps the fix (`ID_FALLBACK = True` in `app/rag.py`).
+
+**Reason.** I chose option A because, after the fix, it got three answers right, and the two answers
+that were wrong before the fix were still wrong. So fixing it lost nothing.
