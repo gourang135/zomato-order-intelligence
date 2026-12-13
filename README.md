@@ -7,7 +7,7 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 > Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
 > segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant)
-> is in progress: task 1 (ticket triage) is done.
+> is in progress: tasks 1 (ticket triage) and 2 (retrieval index) are done.
 
 ## Environment
 
@@ -17,8 +17,9 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 - Part D runs free, open-source models locally on CPU. Each is downloaded once from the Hugging Face
   hub and then works offline. The language model (ticket triage, grounded answers, judge) is
   `Qwen/Qwen2.5-0.5B-Instruct`, about 1 GB, with its revision pinned in `app/llm.py`. This machine
-  runs it, so no stub model is used. The embedding model and the cross-encoder are named here when
-  tasks 2 and 3 add them.
+  runs it, so no stub model is used. The sentence-embedding model (dense retrieval) is
+  `sentence-transformers/all-MiniLM-L6-v2`: 384 numbers per vector, about 90 MB, revision pinned in
+  `app/index.py`. The cross-encoder is named here when task 3 adds it.
 - Models go into the Hugging Face cache. Set the environment variable `HF_HOME` to choose where (this
   project used `D:\hf_cache`); otherwise it is `~/.cache/huggingface`.
 
@@ -44,6 +45,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 6. Part C, tasks 3 and 4: anomaly detection | `PYTHONPATH=. python scripts/partC_anomalies.py` (about 3 seconds on CPU) | last line: `FINAL: anomaly detection on 11,960 orders, 120 known anomalies; (a) F1 1.000 (120 flagged); (b) F1 0.870 (156 flagged); (c) F1 0.975 (120 flagged); forest F1 at contamination 0.005: 0.667, 0.01: 0.975, 0.02: 0.667; deployed: z-score (decision D14)` |
 | 7. Part C, task 5: restaurant recommendation | `PYTHONPATH=. python scripts/partC_recommender.py` (about 5 seconds on CPU) | last line: `FINAL: sparsity 0.9178; test RMSE global mean 1.1751, item-based 1.0055; top 5: user 1 71, 58, 56, 46, 6; user 2 42, 68, 10, 8, 59; user 3 1, 11, 12, 13, 14` |
 | 8. Part D, task 1: ticket triage | `PYTHONPATH=. python scripts/partD_triage.py` (about 7 minutes on CPU; the first run also downloads the language model, about 1 GB) | last line: `FINAL: zero-shot accuracy 0.770 (invalid 0.000), few-shot accuracy 0.990 (invalid 0.000) on the same 100 tickets` |
+| 9. Part D, task 2: retrieval index | `PYTHONPATH=. python scripts/partD_build_index.py` (about 15 seconds on CPU; rebuilds the Chroma store `chroma_store/`, which is not committed; the first run also downloads the embedding model, about 90 MB) | last line: `FINAL: 18 policies; longest text 130 characters, longest indexed string 142; chunk size 300 leaves every policy as one chunk; cosine collection 'help_center' holds 18 entries; refund-only query returns ZPOL-RF-02, ZPOL-RF-01, ZPOL-RF-03` |
 
 ### Part A outputs
 
@@ -122,6 +124,18 @@ section 1 of `reports/partD_support_assistant.md`. `classify_ticket(text, prompt
 its greedy decoding live in `app/llm.py`. The script asserts that no few-shot example text occurs in
 the 100 evaluation tickets, and that `generate()` gives the same replies as greedy decoding written out
 by hand.
+
+### Part D, retrieval index outputs
+
+`scripts/partD_build_index.py` reads `data/help_center.json`, embeds each policy as the string
+`<doc_id>: <text>` with normalised embeddings (asserting 384 numbers and unit length per vector), and
+rebuilds the persisted ChromaDB collection `help_center` in `chroma_store/` with cosine distance and the
+metadata `{"category": <the two letters after ZPOL->}`. The folder is listed in `.gitignore`: this one
+command rebuilds it, and later Part D scripts read it. The script also writes the generated tables of
+section 2 of `reports/partD_support_assistant.md` (lengths, chunking, the store read back from disk and
+a refund-only search). The code lives in `app/index.py` (corpus, splitter, embeddings, Chroma build,
+open and dense search). Chroma's telemetry is off and the collection has no embedding function of its
+own, so nothing is downloaded or sent besides the Hugging Face models.
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this

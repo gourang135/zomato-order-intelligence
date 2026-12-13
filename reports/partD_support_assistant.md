@@ -1,7 +1,7 @@
 # Part D: Support assistant
 
 Ticket triage, retrieval-augmented answers, guardrails and evaluation. Section 1 is produced by
-`scripts/partD_triage.py`.
+`scripts/partD_triage.py`, section 2 by `scripts/partD_build_index.py`.
 
 > Each table is written by a script between hidden `BEGIN generated` and `END generated` markers. To
 > change a number, re-run the script rather than editing the table. Everything outside the markers is
@@ -242,3 +242,125 @@ accuracy rose from 0.759 to 0.989, and three of the four food_quality complaints
 in no example. The one ticket still wrong, 442 "OTP not coming to my number" (account, labelled
 payment_failure by both prompts), is a plausible confusion, since an OTP is also used to confirm a
 payment.
+
+## 2. Retrieval index (task 2)
+
+### 2.1 Corpus, document lengths and chunking
+
+The corpus is the 18 policies of `data/help_center.json` (`app/index.py`). Each is indexed as the
+string `<doc_id>: <text>`, for example `ZPOL-GC-04: Gift cards are valid for 12 months ...`, and every
+retriever (section 3) and the similarity guardrail (section 4) use that same string, because customers
+quote policy identifiers and the identifier is part of what they search for. Each policy's category is
+the two letters after `ZPOL-` (`GC` for gift cards); it becomes the metadata of the index in 2.2.
+
+The longest document, measured twice, and the number of chunks a recursive character splitter
+(`RecursiveCharacterTextSplitter` from langchain-text-splitters, chunk size 300, no overlap) makes of
+the 18 documents:
+
+<!-- BEGIN generated:index_lengths -->
+| What is measured | Longest (characters) | Longest document | Chunk size | Documents | Chunks |
+|---|---|---|---|---|---|
+| Policy text alone | 130 | ZPOL-RF-02 | 300 | 18 | 18 |
+| Indexed string `<doc_id>: <text>` | 142 | ZPOL-RF-02 | 300 | 18 | 18 |
+<!-- END generated:index_lengths -->
+
+Every document, with its category, both lengths and its number of chunks at chunk size 300:
+
+<!-- BEGIN generated:index_documents -->
+| doc_id | Category | Text length | Indexed string length | Chunks (text) | Chunks (indexed string) |
+|---|---|---|---|---|---|
+| ZPOL-RF-01 | RF | 114 | 126 | 1 | 1 |
+| ZPOL-RF-02 | RF | 130 | 142 | 1 | 1 |
+| ZPOL-RF-03 | RF | 107 | 119 | 1 | 1 |
+| ZPOL-DL-01 | DL | 119 | 131 | 1 | 1 |
+| ZPOL-DL-02 | DL | 116 | 128 | 1 | 1 |
+| ZPOL-PY-01 | PY | 110 | 122 | 1 | 1 |
+| ZPOL-PY-02 | PY | 61 | 73 | 1 | 1 |
+| ZPOL-AC-01 | AC | 100 | 112 | 1 | 1 |
+| ZPOL-AC-02 | AC | 93 | 105 | 1 | 1 |
+| ZPOL-QL-01 | QL | 108 | 120 | 1 | 1 |
+| ZPOL-QL-02 | QL | 125 | 137 | 1 | 1 |
+| ZPOL-PR-01 | PR | 78 | 90 | 1 | 1 |
+| ZPOL-PR-02 | PR | 85 | 97 | 1 | 1 |
+| ZPOL-SF-01 | SF | 110 | 122 | 1 | 1 |
+| ZPOL-SF-02 | SF | 103 | 115 | 1 | 1 |
+| ZPOL-GC-04 | GC | 94 | 106 | 1 | 1 |
+| ZPOL-RP-07 | RP | 105 | 117 | 1 | 1 |
+| ZPOL-RP-09 | RP | 89 | 101 | 1 | 1 |
+<!-- END generated:index_documents -->
+
+So one document is one chunk. For comparison, the longest indexed string split at a deliberately small
+chunk size of 60 characters:
+
+<!-- BEGIN generated:index_split_demo -->
+| Chunk | Text of the chunk | Carries the doc_id |
+|---|---|---|
+| 1 | ZPOL-RF-02: An order cancelled before the restaurant accepts | yes |
+| 2 | it is refunded in full to the original payment method | no |
+| 3 | within 5 to 7 working days. | no |
+<!-- END generated:index_split_demo -->
+
+**Analysis (draft, to rewrite in your own words).** Splitting would only damage these policies. Each
+policy is one self-contained sentence of at most 130 characters (142 with its identifier), far below
+the chunk size of 300, so the splitter returns all 18 whole and one document is one chunk. If a
+smaller chunk size forced a split, the pieces would lose their meaning: at 60 characters the longest
+policy, ZPOL-RF-02, breaks into three chunks, and only the first carries the identifier and the
+condition ("an order cancelled before the restaurant accepts"). The last chunk, "within 5 to 7 working
+days.", could be retrieved for any question about time limits but no longer says what it applies to,
+and the identifier that customers quote would find only one of the three pieces. Chunking exists to
+cut long documents into passages that match a query; a one-sentence policy has nothing to cut, only a
+condition to lose.
+
+### 2.2 Embeddings and the Chroma collection
+
+The 18 indexed strings are embedded with the sentence-embedding model `all-MiniLM-L6-v2` (pinned
+revision, run locally on CPU) with normalised embeddings, so every vector has length 1. The same model
+and the same function (`index.embed`) embed the questions. The script asserts that every vector has
+384 numbers and a length within 1e-6 of 1. The vectors are stored in a ChromaDB collection persisted
+on disk in `chroma_store/`, created with cosine distance (`configuration={"hnsw": {"space": "cosine"}}`;
+Chroma's default would be squared Euclidean distance). Each entry carries the metadata
+`{"category": <the two letters after ZPOL->}`. Chroma returns a cosine distance d, and the similarity
+is 1 - d. The collection is given our own vectors and no embedding function, so Chroma's own default
+model is never used, and its telemetry is switched off. The folder is listed in `.gitignore`;
+`scripts/partD_build_index.py` deletes and rebuilds the collection with one command. What the script
+reads back from disk:
+
+<!-- BEGIN generated:index_store -->
+| Item | Value |
+|---|---|
+| Embedding model | sentence-transformers/all-MiniLM-L6-v2 (revision 1110a24) |
+| Vectors | 18, of 384 numbers each (asserted: 384) |
+| Largest distance of a vector's length from 1 | 9.8e-08 (asserted: at most 1e-06) |
+| Chroma folder, collection | `chroma_store/`, `help_center` |
+| Distance space (read back from disk) | cosine |
+| Embedding function stored with the collection | None |
+| Collection count (re-opened from disk) | 18 |
+| Largest gap between 1 - Chroma distance and the dot product of the unit vectors | 8.9e-08 (all 18 policies, demo question) |
+<!-- END generated:index_store -->
+
+One search restricted by metadata. The question "When will I get my money back?", top 5, first
+without a filter:
+
+<!-- BEGIN generated:index_query -->
+| rank | doc_id | category | distance | similarity | document |
+|---|---|---|---|---|---|
+| 1 | ZPOL-RF-02 | RF | 0.5322 | 0.4678 | ZPOL-RF-02: An order cancelled before the restaurant accepts it is refunded in full to the original payment method within 5 to 7 working days. |
+| 2 | ZPOL-RF-01 | RF | 0.5662 | 0.4338 | ZPOL-RF-01: Refunds for wrong or missing items are approved within 24 hours of delivery when the issue is reported in the app. |
+| 3 | ZPOL-PY-01 | PY | 0.5804 | 0.4196 | ZPOL-PY-01: When money is debited but the order is not placed, the amount is automatically reversed within 3 working days. |
+| 4 | ZPOL-RF-03 | RF | 0.6592 | 0.3408 | ZPOL-RF-03: An order cancelled after preparation has started receives a refund of at most 50 percent of the food value. |
+| 5 | ZPOL-RP-07 | RP | 0.7177 | 0.2823 | ZPOL-RP-07: Restaurant partners dispute a cancellation by submitting form ZF-330 within 48 hours of the cancellation. |
+<!-- END generated:index_query -->
+
+Then the same search with `where={"category": "RF"}`, refund policies only. There are only three
+refund policies, so it returns three:
+
+<!-- BEGIN generated:index_query_filtered -->
+| rank | doc_id | category | distance | similarity | document |
+|---|---|---|---|---|---|
+| 1 | ZPOL-RF-02 | RF | 0.5322 | 0.4678 | ZPOL-RF-02: An order cancelled before the restaurant accepts it is refunded in full to the original payment method within 5 to 7 working days. |
+| 2 | ZPOL-RF-01 | RF | 0.5662 | 0.4338 | ZPOL-RF-01: Refunds for wrong or missing items are approved within 24 hours of delivery when the issue is reported in the app. |
+| 3 | ZPOL-RF-03 | RF | 0.6592 | 0.3408 | ZPOL-RF-03: An order cancelled after preparation has started receives a refund of at most 50 percent of the food value. |
+<!-- END generated:index_query_filtered -->
+
+The filter is applied before the ranking: the payment policy (ZPOL-PY-01) and the restaurant-partner
+policy (ZPOL-RP-07) that the unrestricted search ranks third and fifth cannot be returned at all.
