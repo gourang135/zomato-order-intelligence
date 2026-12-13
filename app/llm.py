@@ -7,6 +7,7 @@ D:\\hf_cache). The model revision is pinned, so every run uses exactly the same 
 Decoding is deterministic greedy: at each step the model takes the single most likely next token.
 """
 import functools
+from typing import NamedTuple
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
@@ -54,14 +55,34 @@ def _chat_inputs(tokenizer, prompt: str):
                                          return_dict=True, return_tensors="pt")
 
 
-def generate(prompt: str, max_new_tokens: int = 64) -> str:
-    """Send the prompt as one user message and return the model's reply as text."""
+class Reply(NamedTuple):
+    text: str
+    tokens: int  # tokens in the reply, the stop token not counted
+    ended: bool  # True if the model ended the reply itself, False if it was cut off at max_new_tokens
+
+
+def generate_reply(prompt: str, max_new_tokens: int = 64) -> Reply:
+    """Send the prompt as one user message and return the model's reply, its length in tokens, and
+    whether the model ended it itself (a reply cut off at the limit may be missing its end)."""
     tokenizer, model = load()
     inputs = _chat_inputs(tokenizer, prompt)
     with torch.inference_mode():
         output = model.generate(**inputs, max_new_tokens=max_new_tokens)
     new_tokens = output[0, inputs["input_ids"].shape[1]:]  # drop the prompt, keep only the reply
-    return tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
+    ended = len(new_tokens) > 0 and new_tokens[-1].item() in _stop_ids(tokenizer)
+    return Reply(text=tokenizer.decode(new_tokens, skip_special_tokens=True).strip(),
+                 tokens=len(new_tokens) - int(ended), ended=ended)
+
+
+def generate(prompt: str, max_new_tokens: int = 64) -> str:
+    """Send the prompt as one user message and return the model's reply as text."""
+    return generate_reply(prompt, max_new_tokens).text
+
+
+def prompt_tokens(prompt: str) -> int:
+    """The length in tokens of the prompt as the model reads it (in the chat format)."""
+    tokenizer, _ = load()
+    return _chat_inputs(tokenizer, prompt)["input_ids"].shape[1]
 
 
 def greedy_by_hand(prompt: str, max_new_tokens: int = 64) -> str:

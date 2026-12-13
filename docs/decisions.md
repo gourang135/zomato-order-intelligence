@@ -458,3 +458,51 @@ which is little next to the language model. Its main weakness is Q1, the only qu
 of the top 3: it drops to rank 7 (dense: rank 2). I accepted this because it loses one question from
 the top 3 but brings Q4 and Q13 into it, and it puts in its top 3 the 11 ID questions that dense did
 not.
+
+## D16. Part D, task 4: how many policies `answer()` puts into the context
+
+**Question.** `answer(question)` puts the best policies of the re-ranked retriever (D15) into the
+prompt, best first. How many?
+
+**Options considered.**
+
+| Option | Policies in the context |
+|---|---|
+| A | Top 1 |
+| B | Top 2 |
+| C | Top 3 |
+| D | Top 5 |
+| E | Top 10 (the whole re-ranked list) |
+
+**Evidence.** `reports/partD_support_assistant.md`, section 4.1 (from the re-ranked ranks of section
+3.3). Prompt tokens are counted as the model reads the prompt, in the chat format.
+
+| Option | Expected policy in the context | Questions without it | Prompt tokens, mean |
+|---|---|---|---|
+| A | 13 of 16 | 1, 3, 5 | 183.1 |
+| B | 14 of 16 | 1, 5 | 212.4 |
+| C | 14 of 16 | 1, 5 | 242.5 |
+| D | 14 of 16 | 1, 5 | 305.7 |
+| E | 16 of 16 | none | 456.1 |
+
+The re-ranked ranks of the expected policies: 1 for 13 questions, 2 for question 3, 6 for question 5 and
+7 for question 1; no question has rank 3. Task 6's component-wise table reports "retrieval hit at 3"
+for each golden question. With the top 3 in the context (section 4.2), the answer to question 14 names
+ZPOL-RF-03, the second policy in its context, instead of ZPOL-RP-07, the first. Answers were generated
+for the top 3 only: the options were not compared on the answers, because task 6 grades these same 16
+answers.
+
+**Decision.** Option C: the top 3 policies.
+
+**Reason.** I chose to put the top 3 policies into the context. The main reason is that task 6's
+failure table shows whether the right policy was in the top 3. With top 3 in the context, that also
+means the model saw it, so I can tell whether a wrong answer came from retrieval or from the model. Top
+3 also gets the right policy into the context for one more question than top 1: 14 of 16 against 13,
+because Q3's policy is ranked 2nd. Top 2 also gets 14 of 16, but only because no question here has its
+policy ranked 3rd. On new questions, the task 6 table would then count policies the model never saw.
+Top 5 adds tokens (306 against 243) but no questions. Top 10 gets all 16, but the prompt is about twice
+as long (456 tokens against 243) and has more wrong policies in it. The cost of top 3 is a prompt about
+a third longer than top 1 (243 tokens against 183), and a risk that the model uses a wrong policy. This
+happened in Q14, where it named the 2nd policy, ZPOL-RF-03, instead of the 1st, ZPOL-RP-07. Q1 and Q5
+still do not have their policy in the context, because their policies are ranked 7th and 6th. I
+accepted this because 60 extra tokens is small, and knowing which stage failed matters more.

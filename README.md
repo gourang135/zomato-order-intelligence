@@ -7,7 +7,8 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 > Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
 > segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant)
-> is in progress: tasks 1 (ticket triage), 2 (retrieval index) and 3 (retrieval strategies) are done.
+> is in progress: tasks 1 (ticket triage), 2 (retrieval index), 3 (retrieval strategies) and 4
+> (grounded answers and the similarity guardrail) are done.
 
 ## Environment
 
@@ -48,6 +49,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 8. Part D, task 1: ticket triage | `PYTHONPATH=. python scripts/partD_triage.py` (about 7 minutes on CPU; the first run also downloads the language model, about 1 GB) | last line: `FINAL: zero-shot accuracy 0.770 (invalid 0.000), few-shot accuracy 0.990 (invalid 0.000) on the same 100 tickets` |
 | 9. Part D, task 2: retrieval index | `PYTHONPATH=. python scripts/partD_build_index.py` (about 15 seconds on CPU; rebuilds the Chroma store `chroma_store/`, which is not committed; the first run also downloads the embedding model, about 90 MB) | last line: `FINAL: 18 policies; longest text 130 characters, longest indexed string 142; chunk size 300 leaves every policy as one chunk; cosine collection 'help_center' holds 18 entries; refund-only query returns ZPOL-RF-02, ZPOL-RF-01, ZPOL-RF-03` |
 | 10. Part D, task 3: retrieval strategies | `PYTHONPATH=. python scripts/partD_retrieval.py` (about 15 seconds on CPU; needs step 9's `chroma_store/`; the first run also downloads the cross-encoder, about 90 MB) | last line: `FINAL: 16 golden questions; Hit Rate at 3 / MRR: (a) Dense 0.8125 / 0.8104; (b) BM25 0.7500 / 0.6224; (c) Hybrid 0.8750 / 0.7763; (d) Re-ranked 0.8750 / 0.8631; policy-ID questions in the top 3: (a) Dense 7 of 18, (b) BM25 18 of 18, (c) Hybrid 13 of 18, (d) Re-ranked 18 of 18` |
+| 11. Part D, task 4: grounded answers and guardrail | `PYTHONPATH=. python scripts/partD_rag.py` (about 2 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: threshold 0.25 chosen (combined rate 0.8333: golden answered 16 of 16, out-of-scope refused 4 of 8); 16 golden answers (top 3 re-ranked policies as context): 0 refused by the guardrail, 14 answered with the expected policy in the context, 0 say they do not know, 0 cut off at 96 new tokens` |
 
 ### Part A outputs
 
@@ -150,6 +152,19 @@ the rank of each question's expected policy, Hit Rate at 3 and Mean Reciprocal R
 table, the evidence for the failure analyses, how much the hybrid's tie rule matters, and an extra check
 on 18 questions that quote a policy identifier. Decision D15 (task 4 uses the re-ranked retriever) is in
 `docs/decisions.md`.
+
+### Part D, grounded answers outputs
+
+`scripts/partD_rag.py` answers questions with `answer(question)` from `app/rag.py`. A guardrail first
+looks up the question's best dense similarity to any policy. Below the threshold, it returns exactly
+`I don't have information about that. Please contact support.` without calling the language model.
+Otherwise the top 3 policies of the re-ranked retriever go into `prompts/rag_answer.txt`, and the local
+language model answers with greedy decoding. The script sweeps the threshold from 0.25 to 0.50 over the
+16 golden questions and the 8 out-of-scope questions of `data/oos_questions.json`. It stops, without
+writing anything, if `THRESHOLD` in `app/rag.py` is not the value that the brief's rule chooses. It
+writes the generated tables of section 4 of `reports/partD_support_assistant.md`: the template checks,
+the context-size evidence, the 16 golden answers, the similarities, the sweep and the out-of-scope
+answers. Decision D16 (three policies in the context) is in `docs/decisions.md`.
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this

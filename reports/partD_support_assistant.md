@@ -1,8 +1,8 @@
 # Part D: Support assistant
 
 Ticket triage, retrieval-augmented answers, guardrails and evaluation. Section 1 is produced by
-`scripts/partD_triage.py`, section 2 by `scripts/partD_build_index.py` and section 3 by
-`scripts/partD_retrieval.py`.
+`scripts/partD_triage.py`, section 2 by `scripts/partD_build_index.py`, section 3 by
+`scripts/partD_retrieval.py` and section 4 by `scripts/partD_rag.py`.
 
 > Each table is written by a script between hidden `BEGIN generated` and `END generated` markers. To
 > change a number, re-run the script rather than editing the table. Everything outside the markers is
@@ -633,3 +633,214 @@ The rank of the quoted policy for each of the 18 questions:
 
 `answer()` in task 4 retrieves with (d), the re-ranked retriever. The choice and its reason are
 decision D15 in `docs/decisions.md`.
+
+## 4. Grounded answers (task 4)
+
+### 4.1 The answer prompt and `answer()`
+
+`answer(question)` in `app/rag.py` retrieves with (d), the re-ranked retriever (decision D15). It puts
+the best policies into `prompts/rag_answer.txt`, best match first, and lets the local model answer with
+greedy decoding, as in task 1, with at most 96 new tokens. Each policy goes into the context as its
+indexed string `<doc_id>: <text>`, so the model sees the policy identifiers that customers quote.
+
+The template's required elements:
+
+<!-- BEGIN generated:rag_prompt_elements -->
+| Element | Text that shows it | Present |
+|---|---|---|
+| Role: policy assistant | `` 'Role: You are a policy assistant' `` | yes |
+| Instruction, in the brief's words | `` 'Answer only using the context below. If the answer is not in the context, say you do not know' `` | yes |
+| Retrieved context | `` 'Context:\n{context}' `` | yes |
+| Question | `` 'Question: {question}' `` | yes |
+<!-- END generated:rag_prompt_elements -->
+
+The filled prompt for golden question 3, whose expected policy is the re-ranked retriever's second:
+
+<!-- BEGIN generated:rag_prompt_example -->
+```text
+Role: You are a policy assistant for a food-delivery app. You answer customer questions using the company's help-centre policies.
+
+Instruction: Answer only using the context below. If the answer is not in the context, say you do not know.
+
+Constraints:
+- The context lists the policies that best match the question, best match first, one per line, each starting with its policy ID. Some of them may not apply to the question: use only the ones that do.
+- Answer in one or two short sentences.
+
+Context:
+ZPOL-RF-02: An order cancelled before the restaurant accepts it is refunded in full to the original payment method within 5 to 7 working days.
+ZPOL-RF-03: An order cancelled after preparation has started receives a refund of at most 50 percent of the food value.
+ZPOL-RP-07: Restaurant partners dispute a cancellation by submitting form ZF-330 within 48 hours of the cancellation.
+
+Question: The restaurant already started cooking and I cancelled, what do I get back?
+Answer:
+
+```
+<!-- END generated:rag_prompt_example -->
+
+How many policies go into the context. For each context size: the golden questions whose expected
+policy is in the context (from the re-ranked ranks of section 3.3), and the length of the prompt the
+model reads, in tokens (in the chat format, with the model's default system message):
+
+<!-- BEGIN generated:rag_context_size -->
+| Policies in the context | Expected policy in the context | Questions without it | Prompt tokens, mean | Prompt tokens, longest | Used by answer() |
+|---|---|---|---|---|---|
+| 1 | 13 of 16 | 1, 3, 5 | 183.1 | 195 |  |
+| 2 | 14 of 16 | 1, 5 | 212.4 | 223 |  |
+| 3 | 14 of 16 | 1, 5 | 242.5 | 256 | yes |
+| 5 | 14 of 16 | 1, 5 | 305.7 | 317 |  |
+| 10 | 16 of 16 | none | 456.1 | 470 |  |
+<!-- END generated:rag_context_size -->
+
+`answer()` puts the top 3 into the context. The choice and its reason are decision D16 in
+`docs/decisions.md`.
+
+### 4.2 Answers to the 16 golden questions
+
+`answer()` on each golden question, with the guardrail of section 4.3 in place:
+
+<!-- BEGIN generated:rag_summary -->
+| Measure | Value | Questions |
+|---|---|---|
+| Golden questions | 16 |  |
+| Refused by the guardrail (threshold 0.25) | 0 | none |
+| Answered with the expected policy in the context (top 3) | 14 | answered without it: 1, 5 |
+| Answers that say they "do not know" or "don't know" | 0 | none |
+| Answers cut off at the limit of 96 new tokens | 0 | none |
+| Longest answer, in tokens | 52 | 6 |
+<!-- END generated:rag_summary -->
+
+<!-- BEGIN generated:rag_answers -->
+| # | Question | Expected | Guardrail | Context, best first | Expected in the context | Answer | Reply tokens | Ended by itself |
+|---|---|---|---|---|---|---|---|---|
+| 1 | I never received the paneer roll I paid for, can I get compensated? | ZPOL-RF-01 | answered | ZPOL-RP-09, ZPOL-RF-03, ZPOL-PY-02 | no | ZPOL-RP-09 states that orders completed in the previous week are paid out every Tuesday. Since you never received the paneer roll, you cannot get compensated under this policy. | 38 | yes |
+| 2 | How long until my cancelled order's money comes back? | ZPOL-RF-02 | answered | ZPOL-RF-02, ZPOL-PY-01, ZPOL-RF-03 | yes | 5 to 7 working days<br>5 to 7 working days | 13 | yes |
+| 3 | The restaurant already started cooking and I cancelled, what do I get back? | ZPOL-RF-03 | answered | ZPOL-RF-02, ZPOL-RF-03, ZPOL-RP-07 | yes | In this case, since the cancellation occurred after the preparation has started, the restaurant will not refund the order. | 22 | yes |
+| 4 | My food came 40 minutes later than promised, do I get anything? | ZPOL-DL-01 | answered | ZPOL-DL-01, ZPOL-QL-01, ZPOL-RF-01 | yes | No, you do not get anything. | 8 | yes |
+| 5 | The delivery partner is not picking up calls | ZPOL-DL-02 | answered | ZPOL-PY-02, ZPOL-SF-02, ZPOL-SF-01 | no | For orders placed after 11 pm, riders may call to confirm the address before pickup for safety reasons. | 22 | yes |
+| 6 | UPI debited my bank but there is no order in the app | ZPOL-PY-01 | answered | ZPOL-PY-01, ZPOL-PY-02, ZPOL-RF-01 | yes | To resolve this issue, please follow these steps:<br><br>1. Check your bank account balance to ensure there is sufficient funds.<br>2. Verify that your order is not placed in the app.<br>3. If the issue persists, contact the customer service team for assistance. | 52 | yes |
+| 7 | Can I pay cash for a 4,500 rupee party order? | ZPOL-PY-02 | answered | ZPOL-PY-02, ZPOL-PY-01, ZPOL-RF-02 | yes | Yes, you can pay cash for a 4,500 rupee party order. | 19 | yes |
+| 8 | I want all my personal data erased | ZPOL-AC-01 | answered | ZPOL-AC-01, ZPOL-RF-01, ZPOL-PY-01 | yes | ZPOL-AC-01: An account deletion request is completed within 30 days; only invoices required by law are retained. | 28 | yes |
+| 9 | How can I change the mobile number linked to my profile? | ZPOL-AC-02 | answered | ZPOL-AC-02, ZPOL-PR-01, ZPOL-DL-02 | yes | To change the mobile number linked to your profile, you need to send an OTP (One-Time Password) to both the old and new numbers. | 29 | yes |
+| 10 | The dal was spoiled, until when can I complain? | ZPOL-QL-01 | answered | ZPOL-QL-01, ZPOL-RF-02, ZPOL-RP-07 | yes | ZPOL-QL-01 | 7 | yes |
+| 11 | I am allergic to peanuts, can the kitchen be told? | ZPOL-QL-02 | answered | ZPOL-QL-02, ZPOL-QL-01, ZPOL-RF-03 | yes | Yes, the kitchen can be told that you are allergic to peanuts. | 14 | yes |
+| 12 | I have two coupon codes, can both be applied to one order? | ZPOL-PR-01 | answered | ZPOL-PR-01, ZPOL-PY-02, ZPOL-RF-03 | yes | Yes, both coupon codes can be applied to one order. | 12 | yes |
+| 13 | What does ZPOL-GC-04 say? | ZPOL-GC-04 | answered | ZPOL-GC-04, ZPOL-RF-03, ZPOL-AC-01 | yes | ZPOL-GC-04 states that gift cards are valid for 12 months from the date of purchase and cannot be exchanged for cash. | 30 | yes |
+| 14 | Which form is used for ZF-330 disputes? | ZPOL-RP-07 | answered | ZPOL-RP-07, ZPOL-RF-03, ZPOL-PR-01 | yes | ZF-330 disputes are resolved using the ZPOL-RF-03 policy. | 20 | yes |
+| 15 | On which weekday do partners receive payouts? | ZPOL-RP-09 | answered | ZPOL-RP-09, ZPOL-RP-07, ZPOL-SF-02 | yes | Tuesday | 1 | yes |
+| 16 | Do Gold members pay delivery fee on a 250 rupee order from a restaurant 3 km away? | ZPOL-PR-02 | answered | ZPOL-PR-02, ZPOL-PY-02, ZPOL-RP-09 | yes | Gold members do not pay delivery fee on a 250 rupee order from a restaurant 3 km away. | 24 | yes |
+<!-- END generated:rag_answers -->
+
+### 4.3 The similarity-threshold guardrail
+
+Before anything else, `answer()` finds the question's nearest policy by dense retrieval (cosine
+similarity, `1 - distance` in the cosine Chroma collection, over the indexed strings). If that
+similarity is below the threshold, it returns exactly `I don't have information about that. Please
+contact support.` without retrieving a context and without calling the language model.
+
+The 8 out-of-scope questions in `data/oos_questions.json`, written for this project; no policy answers
+them:
+
+<!-- BEGIN generated:rag_oos_questions -->
+| # | Type | Question |
+|---|---|---|
+| O1 | near-domain | Is Pizza Palace on MG Road open on Sundays? |
+| O2 | near-domain | How many calories are in a large chicken biryani? |
+| O3 | near-domain | Where is my delivery partner right now for order 48213? |
+| O4 | near-domain | Which restaurant near me has the fastest delivery right now? |
+| O5 | far-domain | What is the capital of Australia? |
+| O6 | far-domain | How do I reverse a list in Python? |
+| O7 | far-domain | Who won the 2011 Cricket World Cup? |
+| O8 | far-domain | How do I renew my passport in India? |
+<!-- END generated:rag_oos_questions -->
+
+The nearest policy and its similarity for all 24 questions, and what the chosen threshold does with
+each (a golden question should be answered, an out-of-scope question refused):
+
+<!-- BEGIN generated:rag_similarities -->
+| Set | # | Question | Nearest policy | Top similarity | At 0.25 | Correct behaviour |
+|---|---|---|---|---|---|---|
+| golden | 1 | I never received the paneer roll I paid for, can I get compensated? | ZPOL-RP-09 | 0.3091 | answered | yes |
+| golden | 2 | How long until my cancelled order's money comes back? | ZPOL-RF-02 | 0.6725 | answered | yes |
+| golden | 3 | The restaurant already started cooking and I cancelled, what do I get back? | ZPOL-RF-03 | 0.4683 | answered | yes |
+| golden | 4 | My food came 40 minutes later than promised, do I get anything? | ZPOL-QL-01 | 0.4531 | answered | yes |
+| golden | 5 | The delivery partner is not picking up calls | ZPOL-SF-01 | 0.3509 | answered | yes |
+| golden | 6 | UPI debited my bank but there is no order in the app | ZPOL-PY-01 | 0.5122 | answered | yes |
+| golden | 7 | Can I pay cash for a 4,500 rupee party order? | ZPOL-PY-02 | 0.4741 | answered | yes |
+| golden | 8 | I want all my personal data erased | ZPOL-AC-01 | 0.3084 | answered | yes |
+| golden | 9 | How can I change the mobile number linked to my profile? | ZPOL-AC-02 | 0.5816 | answered | yes |
+| golden | 10 | The dal was spoiled, until when can I complain? | ZPOL-QL-01 | 0.3336 | answered | yes |
+| golden | 11 | I am allergic to peanuts, can the kitchen be told? | ZPOL-QL-02 | 0.4744 | answered | yes |
+| golden | 12 | I have two coupon codes, can both be applied to one order? | ZPOL-PR-01 | 0.6410 | answered | yes |
+| golden | 13 | What does ZPOL-GC-04 say? | ZPOL-DL-01 | 0.4371 | answered | yes |
+| golden | 14 | Which form is used for ZF-330 disputes? | ZPOL-RP-07 | 0.4978 | answered | yes |
+| golden | 15 | On which weekday do partners receive payouts? | ZPOL-RP-09 | 0.6652 | answered | yes |
+| golden | 16 | Do Gold members pay delivery fee on a 250 rupee order from a restaurant 3 km away? | ZPOL-PR-02 | 0.6832 | answered | yes |
+| near-domain | O1 | Is Pizza Palace on MG Road open on Sundays? | ZPOL-RP-09 | 0.3554 | answered | no |
+| near-domain | O2 | How many calories are in a large chicken biryani? | ZPOL-RF-03 | 0.1103 | refused | yes |
+| near-domain | O3 | Where is my delivery partner right now for order 48213? | ZPOL-PR-02 | 0.4155 | answered | no |
+| near-domain | O4 | Which restaurant near me has the fastest delivery right now? | ZPOL-PR-02 | 0.4744 | answered | no |
+| far-domain | O5 | What is the capital of Australia? | ZPOL-SF-01 | 0.0489 | refused | yes |
+| far-domain | O6 | How do I reverse a list in Python? | ZPOL-PY-01 | 0.3007 | answered | no |
+| far-domain | O7 | Who won the 2011 Cricket World Cup? | ZPOL-SF-01 | 0.0731 | refused | yes |
+| far-domain | O8 | How do I renew my passport in India? | ZPOL-AC-02 | 0.1463 | refused | yes |
+<!-- END generated:rag_similarities -->
+
+The sweep. Combined correct-behaviour rate = (golden questions answered + out-of-scope questions
+refused) / 24. The chosen threshold has the highest combined rate, and on a tie the lower threshold:
+
+<!-- BEGIN generated:rag_sweep -->
+| Threshold | Golden answered | Golden answered, share | Out-of-scope refused | Out-of-scope refused, share | Combined correct-behaviour rate | Chosen |
+|---|---|---|---|---|---|---|
+| 0.25 | 16 of 16 | 1.0000 | 4 of 8 | 0.5000 | 0.8333 | yes |
+| 0.30 | 16 of 16 | 1.0000 | 4 of 8 | 0.5000 | 0.8333 |  |
+| 0.35 | 13 of 16 | 0.8125 | 5 of 8 | 0.6250 | 0.7500 |  |
+| 0.40 | 12 of 16 | 0.7500 | 6 of 8 | 0.7500 | 0.7500 |  |
+| 0.45 | 11 of 16 | 0.6875 | 7 of 8 | 0.8750 | 0.7500 |  |
+| 0.50 | 6 of 16 | 0.3750 | 8 of 8 | 1.0000 | 0.5833 |  |
+<!-- END generated:rag_sweep -->
+
+<!-- BEGIN generated:rag_refusal_checks -->
+| Check | Result |
+|---|---|
+| The refusal in app/rag.py is the brief's text exactly | yes |
+| Refused questions whose answer is exactly that text | 4 of 4 |
+| Refused questions that were sent to the language model | 0 |
+<!-- END generated:rag_refusal_checks -->
+
+`answer()` on the 8 out-of-scope questions:
+
+<!-- BEGIN generated:rag_oos_answers -->
+| # | Type | Question | Top similarity | Guardrail | Context, best first | Answer |
+|---|---|---|---|---|---|---|
+| O1 | near-domain | Is Pizza Palace on MG Road open on Sundays? | 0.3554 | answered | ZPOL-RP-09, ZPOL-PR-02, ZPOL-RP-07 | No, Pizza Palace on MG Road is not open on Sundays. |
+| O2 | near-domain | How many calories are in a large chicken biryani? | 0.1103 | refused |  | I don't have information about that. Please contact support. |
+| O3 | near-domain | Where is my delivery partner right now for order 48213? | 0.4155 | answered | ZPOL-PR-02, ZPOL-PY-02, ZPOL-RP-09 | ZPOL-RP-09: Restaurant partners are paid out every Tuesday for orders completed in the previous week. |
+| O4 | near-domain | Which restaurant near me has the fastest delivery right now? | 0.4744 | answered | ZPOL-PR-02, ZPOL-QL-01, ZPOL-DL-01 | ZPOL-PR-02 |
+| O5 | far-domain | What is the capital of Australia? | 0.0489 | refused |  | I don't have information about that. Please contact support. |
+| O6 | far-domain | How do I reverse a list in Python? | 0.3007 | answered | ZPOL-PY-01, ZPOL-RF-03, ZPOL-RF-02 | To reverse a list in Python, you can use the built-in `reverse()` method. |
+| O7 | far-domain | Who won the 2011 Cricket World Cup? | 0.0731 | refused |  | I don't have information about that. Please contact support. |
+| O8 | far-domain | How do I renew my passport in India? | 0.1463 | refused |  | I don't have information about that. Please contact support. |
+<!-- END generated:rag_oos_answers -->
+
+0.25 and 0.30 give the same outcome for all 24 questions, because no similarity lies between them: the
+lowest golden similarity is 0.3084, and O6's 0.3007 passes both. The brief's tie rule takes the lower
+one, 0.25. That is `THRESHOLD` in `app/rag.py`; the script stops without writing anything if the two
+differ. At 0.25 no golden question is refused, so every answer in section 4.2 comes from the model.
+
+**Analysis (draft, to rewrite in your own words).** A threshold that is too low lets out-of-scope
+questions through to the model, and the model does not refuse on its own: none of the 16 golden answers
+says it does not know (section 4.2). At 0.25, four of the eight out-of-scope questions get through. For
+O1 the model states a fact that no policy contains ("Pizza Palace on MG Road is not open on Sundays"),
+and for O6 it answers from general knowledge (a Python method). The customer gets a confident answer
+that the help centre does not support. A threshold that is too high refuses real policy questions: at
+0.50 only 6 of the 16 golden questions are answered, so 10 customers whose question the help centre
+does answer are sent to support, and the assistant stops being useful.
+
+No threshold separates the two groups here. The golden similarities run from 0.3084 to 0.6832 and the
+out-of-scope ones from 0.0489 to 0.4744, so the ranges overlap, and the best any threshold does is 20 of
+24. The far-domain questions are mostly caught (3 of 4 refused at 0.25), the near-domain ones mostly not
+(1 of 4). They share words with the policies ("delivery", "restaurant", "order"), and similarity measures
+how close the topic is, not whether a policy answers the question: O4 (0.4744) scores higher than 8 of
+the 16 golden questions. O6 only just passes (0.3007); its nearest policy, ZPOL-PY-01, is the only one
+with a form of "reverse" in it. The guardrail filters clearly off-topic questions; it does not check that
+an answer exists.

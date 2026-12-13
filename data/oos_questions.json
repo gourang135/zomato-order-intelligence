@@ -1,0 +1,34 @@
+[
+ {
+  "question": "Is Pizza Palace on MG Road open on Sundays?",
+  "type": "near-domain"
+ },
+ {
+  "question": "How many calories are in a large chicken biryani?",
+  "type": "near-domain"
+ },
+ {
+  "question": "Where is my delivery partner right now for order 48213?",
+  "type": "near-domain"
+ },
+ {
+  "question": "Which restaurant near me has the fastest delivery right now?",
+  "type": "near-domain"
+ },
+ {
+  "question": "What is the capital of Australia?",
+  "type": "far-domain"
+ },
+ {
+  "question": "How do I reverse a list in Python?",
+  "type": "far-domain"
+ },
+ {
+  "question": "Who won the 2011 Cricket World Cup?",
+  "type": "far-domain"
+ },
+ {
+  "question": "How do I renew my passport in India?",
+  "type": "far-domain"
+ }
+]
