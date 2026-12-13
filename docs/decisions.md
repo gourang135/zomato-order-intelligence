@@ -506,3 +506,39 @@ a third longer than top 1 (243 tokens against 183), and a risk that the model us
 happened in Q14, where it named the 2nd policy, ZPOL-RF-03, instead of the 1st, ZPOL-RP-07. Q1 and Q5
 still do not have their policy in the context, because their policies are ranked 7th and 6th. I
 accepted this because 60 extra tokens is small, and knowing which stage failed matters more.
+
+## D17. Part D, task 4 (extra): does `answer()` keep the cross-encoder check?
+
+**Question.** Section 4.3 of the report shows that the brief's similarity threshold lets 4 of the 8
+out-of-scope questions through to the model. An extra check, beyond the brief, refuses a question when
+the cross-encoder's score for the first policy of the re-ranked list is below a cutoff. Should
+`answer()` keep it?
+
+**Options considered.**
+
+| Option | Checks in `answer()` |
+|---|---|
+| A | Off: the brief's threshold of 0.25 alone |
+| B | On: the threshold of 0.25, then the cross-encoder cutoff of -4 |
+
+**Evidence.** `reports/partD_support_assistant.md`, section 4.4. The cutoff of -4 was chosen on 16
+development questions written by Claude (`data/guardrail_dev_questions.json`: 8 in-scope, 4
+near-domain, 4 far-domain), by a rule fixed before they were written: every whole number from -10 to 10,
+the most right answers, ties to the lower cutoff. It was then tested once on the 24 questions of section
+4.3.
+
+| Option | Development questions: combined rate | Test: golden answered | Test: out-of-scope refused | Test: combined rate |
+|---|---|---|---|---|
+| A | 0.7500 | 16 of 16 | 4 of 8 | 0.8333 |
+| B | 0.9375 | 9 of 16 | 7 of 8 | 0.6667 |
+
+On the test questions, B also refuses the out-of-scope questions O1, O3 and O6, and refuses the golden
+questions 1, 5, 7, 8, 9, 10 and 11. The in-scope development questions mostly reuse the policies' own
+words, and all 8 score above -4.
+
+**Decision.** Option A: the check is off (`RERANK_CUTOFF = None` in `app/rag.py`).
+
+**Reason.** I chose option A. Without the cross-encoder, it answered 16 out of 16 real questions, and it
+only refused 4 of 8 out-of-scope questions. But with the cross-encoder, it only answered 9 out of 16 real
+questions, and it refused 7 of 8 out-of-scope questions. So for me, it was not a good trade-off to get
+the out-of-scope questions right rather than the real questions answered.

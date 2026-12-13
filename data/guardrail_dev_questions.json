@@ -1,0 +1,74 @@
+[
+ {
+  "question": "Can the rider leave my food at the door without handing it to me?",
+  "type": "in-scope",
+  "policy": "ZPOL-SF-01"
+ },
+ {
+  "question": "Why did the rider call me before picking up my late-night order?",
+  "type": "in-scope",
+  "policy": "ZPOL-SF-02"
+ },
+ {
+  "question": "Part of my order was missing. How quickly is the refund approved?",
+  "type": "in-scope",
+  "policy": "ZPOL-RF-01"
+ },
+ {
+  "question": "What do I get if my delivery is very late?",
+  "type": "in-scope",
+  "policy": "ZPOL-DL-01"
+ },
+ {
+  "question": "Money left my account but the order was never placed. When will it come back?",
+  "type": "in-scope",
+  "policy": "ZPOL-PY-01"
+ },
+ {
+  "question": "How long does it take to close my account for good?",
+  "type": "in-scope",
+  "policy": "ZPOL-AC-01"
+ },
+ {
+  "question": "Do gift cards expire?",
+  "type": "in-scope",
+  "policy": "ZPOL-GC-04"
+ },
+ {
+  "question": "I run a restaurant. How do I dispute a cancelled order?",
+  "type": "in-scope",
+  "policy": "ZPOL-RP-07"
+ },
+ {
+  "question": "Can I tip my delivery rider in the app?",
+  "type": "near-domain"
+ },
+ {
+  "question": "Can I schedule an order for delivery tomorrow morning?",
+  "type": "near-domain"
+ },
+ {
+  "question": "How do I become a delivery rider?",
+  "type": "near-domain"
+ },
+ {
+  "question": "Do you sell groceries as well as restaurant food?",
+  "type": "near-domain"
+ },
+ {
+  "question": "What is the boiling point of water at sea level?",
+  "type": "far-domain"
+ },
+ {
+  "question": "Who wrote the novel Pride and Prejudice?",
+  "type": "far-domain"
+ },
+ {
+  "question": "How many days are there in a leap year?",
+  "type": "far-domain"
+ },
+ {
+  "question": "What is a good exercise for back pain?",
+  "type": "far-domain"
+ }
+]

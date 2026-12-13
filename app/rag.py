@@ -1,12 +1,15 @@
 """Grounded answers (Part D, task 4): retrieve the best policies, put them into the prompt, and let the
 local model answer from them.
 
-answer(question) first applies the similarity guardrail: if the question's best dense cosine similarity
-to any policy is below THRESHOLD, it returns REFUSAL without generating. Otherwise it retrieves with
-the re-ranked retriever chosen in task 3 (decision D15), puts the CONTEXT_K best policies into
-prompts/rag_answer.txt, best first, and generates with the local model (app/llm.py, greedy decoding).
-Each policy goes into the context as its indexed string "<doc_id>: <text>", the same string every
-retriever and the guardrail search.
+answer(question) first applies two checks, and returns REFUSAL without generating if either fails:
+1. the brief's similarity guardrail: the question's best dense cosine similarity to any policy must be
+   at least THRESHOLD;
+2. an extra check beyond the brief: the cross-encoder's score for the best policy of the re-ranked list
+   must be at least RERANK_CUTOFF (None switches this check off).
+Otherwise it puts the CONTEXT_K best policies of the re-ranked retriever chosen in task 3 (decision
+D15) into prompts/rag_answer.txt, best first, and generates with the local model (app/llm.py, greedy
+decoding). Each policy goes into the context as its indexed string "<doc_id>: <text>", the same string
+every retriever and the guardrail search.
 """
 import re
 from pathlib import Path
@@ -25,6 +28,10 @@ MAX_NEW_TOKENS = 96  # a reply that reaches this limit is reported as cut off
 # The guardrail (task 4.2): the exact refusal, and the similarity below which it is returned.
 REFUSAL = "I don't have information about that. Please contact support."
 THRESHOLD = 0.25  # chosen by the sweep in scripts/partD_rag.py (report section 4.3); the script checks it
+
+# The extra check (report section 4.4): the lowest cross-encoder score the best policy may have.
+# Chosen in scripts/partD_rag.py on the development questions; None switches the check off.
+RERANK_CUTOFF = None  # off (decision D17); the development questions chose -4 (section 4.4)
 
 _PLACEHOLDER = re.compile(r"\{(context|question)\}")
 
@@ -58,6 +65,16 @@ def refuses(similarity: float, threshold: float) -> bool:
     return similarity < threshold
 
 
+def guard(similarity: float, rerank_score: float | None, threshold: float, cutoff: float | None) -> str | None:
+    """Which check refuses the question: "threshold", "cross-encoder", or None if it may be answered.
+    The threshold is checked first; rerank_score is only needed when the threshold passes."""
+    if refuses(similarity, threshold):
+        return "threshold"
+    if cutoff is not None and rerank_score < cutoff:
+        return "cross-encoder"
+    return None
+
+
 def retrieve(question: str, k: int = CONTEXT_K) -> list[str]:
     """The doc_ids of the k best policies for the question, best first (the re-ranked retriever)."""
     return retrievers.rerank(question)["doc_id"].head(k).tolist()
@@ -76,27 +93,34 @@ def build_prompt(question: str, k: int = CONTEXT_K, template: str | None = None)
     return prompt, doc_ids
 
 
-def answer_with_details(question: str, k: int = CONTEXT_K, threshold: float | None = None) -> dict:
-    """Everything answer() does, kept for the report: the best dense similarity, whether the guardrail
-    refused, the policies in the context, the prompt, and the model's reply with its length and whether
-    the model ended it itself. A refused question gets REFUSAL and no retrieval for context, no prompt
-    and no generation."""
+def answer_with_details(question: str, k: int = CONTEXT_K, second_check: bool = True) -> dict:
+    """Everything answer() does, kept for the report: the best dense similarity, the cross-encoder's
+    best score, which check refused (if one did), the policies in the context, the prompt, and the
+    model's reply with its length and whether the model ended it itself. A refused question gets REFUSAL,
+    no prompt and no generation. second_check=False skips the extra check (report section 4.3 shows the
+    brief's threshold alone)."""
     from app import llm  # imported here so that building prompts does not load the model
 
-    threshold = THRESHOLD if threshold is None else threshold
-    if threshold is None:
-        raise RuntimeError("THRESHOLD is not set: run scripts/partD_rag.py and set the value it names")
+    cutoff = RERANK_CUTOFF if second_check else None
     similarity = top_similarity(question)
-    if refuses(similarity, threshold):
-        return {"question": question, "similarity": similarity, "refused": True, "context_ids": [],
-                "prompt": None, "answer": REFUSAL, "tokens": 0, "ended": True}
-    prompt, doc_ids = build_prompt(question, k)
+    rerank_score, ranked = None, None
+    if not refuses(similarity, THRESHOLD):
+        ranked = retrievers.rerank(question)
+        rerank_score = float(ranked["score"].iloc[0])
+    refused_by = guard(similarity, rerank_score, THRESHOLD, cutoff)
+    if refused_by:
+        return {"question": question, "similarity": similarity, "rerank_score": rerank_score,
+                "refused": True, "refused_by": refused_by, "context_ids": [], "prompt": None,
+                "answer": REFUSAL, "tokens": 0, "ended": True}
+    doc_ids = ranked["doc_id"].head(k).tolist()
+    prompt = fill_prompt(load_prompt(), build_context(doc_ids), question)
     reply = llm.generate_reply(prompt, max_new_tokens=MAX_NEW_TOKENS)
-    return {"question": question, "similarity": similarity, "refused": False, "context_ids": doc_ids,
-            "prompt": prompt, "answer": reply.text, "tokens": reply.tokens, "ended": reply.ended}
+    return {"question": question, "similarity": similarity, "rerank_score": rerank_score, "refused": False,
+            "refused_by": None, "context_ids": doc_ids, "prompt": prompt, "answer": reply.text,
+            "tokens": reply.tokens, "ended": reply.ended}
 
 
 def answer(question: str) -> str:
     """The assistant's answer to a customer question, from the help-centre policies only, or exactly
-    REFUSAL when no policy is similar enough."""
+    REFUSAL when a check finds no policy close enough."""
     return answer_with_details(question)["answer"]

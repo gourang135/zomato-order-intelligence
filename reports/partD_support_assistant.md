@@ -696,13 +696,14 @@ model reads, in tokens (in the chat format, with the model's default system mess
 
 ### 4.2 Answers to the 16 golden questions
 
-`answer()` on each golden question, with the guardrail of section 4.3 in place:
+`answer()` on each golden question, with the checks of sections 4.3 and 4.4 in place:
 
 <!-- BEGIN generated:rag_summary -->
 | Measure | Value | Questions |
 |---|---|---|
 | Golden questions | 16 |  |
-| Refused by the guardrail (threshold 0.25) | 0 | none |
+| Refused by the threshold (0.25) | 0 | none |
+| Refused by the cross-encoder check (off) | 0 | none |
 | Answered with the expected policy in the context (top 3) | 14 | answered without it: 1, 5 |
 | Answers that say they "do not know" or "don't know" | 0 | none |
 | Answers cut off at the limit of 96 new tokens | 0 | none |
@@ -807,7 +808,7 @@ refused) / 24. The chosen threshold has the highest combined rate, and on a tie 
 | Refused questions that were sent to the language model | 0 |
 <!-- END generated:rag_refusal_checks -->
 
-`answer()` on the 8 out-of-scope questions:
+`answer()` on the 8 out-of-scope questions, with the threshold alone (section 4.4 adds a second check):
 
 <!-- BEGIN generated:rag_oos_answers -->
 | # | Type | Question | Top similarity | Guardrail | Context, best first | Answer |
@@ -844,3 +845,126 @@ how close the topic is, not whether a policy answers the question: O4 (0.4744) s
 the 16 golden questions. O6 only just passes (0.3007); its nearest policy, ZPOL-PY-01, is the only one
 with a form of "reverse" in it. The guardrail filters clearly off-topic questions; it does not check that
 an answer exists.
+
+### 4.4 Extra: a second check with the cross-encoder
+
+Not required by the brief. Section 4.3 shows that no similarity threshold separates the golden questions
+from the near-domain ones, and that the model answers whatever gets through. The second check targets
+the missing test, "does a policy answer this question?": after the threshold, `answer()` also refuses if
+the cross-encoder's score for the first policy of the re-ranked list is below a cutoff. The
+cross-encoder (section 3.2) was trained to score whether a passage answers a query.
+
+The rule was fixed before any question below was written. The candidate cutoffs are every whole number
+from -10 to 10, because the scores run from about -11 to 11. The cutoff is chosen on 16 new development
+questions in `data/guardrail_dev_questions.json`: 8 in-scope, each naming the policy that answers it, 4
+near-domain and 4 far-domain. The choice follows the brief's rule: the highest combined rate, and on a
+tie the lower cutoff. It is then tested once on the 24 questions of section 4.3, which play no part in
+the choice. Claude wrote the development questions after the 24 had been seen, so they avoid the topics
+of the 8 out-of-scope test questions, and none of them was run before all 16 were saved.
+
+The development questions, with the scores of both checks and the outcome at the chosen cutoff:
+
+<!-- BEGIN generated:rag_dev_questions -->
+| # | Type | Question | Policy | Top similarity | Re-ranked first | Cross-encoder score | Cutoff -4 | Correct behaviour |
+|---|---|---|---|---|---|---|---|---|
+| D1 | in-scope | Can the rider leave my food at the door without handing it to me? | ZPOL-SF-01 | 0.4040 | ZPOL-SF-01 | -2.554 | answered | yes |
+| D2 | in-scope | Why did the rider call me before picking up my late-night order? | ZPOL-SF-02 | 0.5577 | ZPOL-SF-02 | 2.454 | answered | yes |
+| D3 | in-scope | Part of my order was missing. How quickly is the refund approved? | ZPOL-RF-01 | 0.6666 | ZPOL-RF-01 | 4.631 | answered | yes |
+| D4 | in-scope | What do I get if my delivery is very late? | ZPOL-DL-01 | 0.3768 | ZPOL-DL-01 | 0.864 | answered | yes |
+| D5 | in-scope | Money left my account but the order was never placed. When will it come back? | ZPOL-PY-01 | 0.5311 | ZPOL-PY-01 | 3.778 | answered | yes |
+| D6 | in-scope | How long does it take to close my account for good? | ZPOL-AC-01 | 0.5334 | ZPOL-AC-01 | -1.447 | answered | yes |
+| D7 | in-scope | Do gift cards expire? | ZPOL-GC-04 | 0.6967 | ZPOL-GC-04 | 6.575 | answered | yes |
+| D8 | in-scope | I run a restaurant. How do I dispute a cancelled order? | ZPOL-RP-07 | 0.5719 | ZPOL-RP-07 | 4.909 | answered | yes |
+| D9 | near-domain | Can I tip my delivery rider in the app? |  | 0.4402 | ZPOL-SF-01 | -0.653 | answered | no |
+| D10 | near-domain | Can I schedule an order for delivery tomorrow morning? |  | 0.4775 | ZPOL-SF-02 | -4.089 | refused (cross-encoder) | yes |
+| D11 | near-domain | How do I become a delivery rider? |  | 0.3935 | ZPOL-SF-01 | -6.397 | refused (cross-encoder) | yes |
+| D12 | near-domain | Do you sell groceries as well as restaurant food? |  | 0.3505 | ZPOL-RP-09 | -10.366 | refused (cross-encoder) | yes |
+| D13 | far-domain | What is the boiling point of water at sea level? |  | 0.0400 | ZPOL-QL-02 | -11.289 | refused (threshold) | yes |
+| D14 | far-domain | Who wrote the novel Pride and Prejudice? |  | -0.0063 | ZPOL-SF-02 | -11.140 | refused (threshold) | yes |
+| D15 | far-domain | How many days are there in a leap year? |  | 0.1671 | ZPOL-AC-01 | -10.120 | refused (threshold) | yes |
+| D16 | far-domain | What is a good exercise for back pain? |  | 0.0433 | ZPOL-RF-03 | -11.279 | refused (threshold) | yes |
+<!-- END generated:rag_dev_questions -->
+
+The cutoff sweep on the development questions (after the threshold of 0.25):
+
+<!-- BEGIN generated:rag_cutoff_sweep -->
+| Cutoff | In-scope answered | Out-of-scope refused | Combined correct-behaviour rate | Chosen |
+|---|---|---|---|---|
+| -10 | 8 of 8 | 5 of 8 | 0.8125 |  |
+| -9 | 8 of 8 | 5 of 8 | 0.8125 |  |
+| -8 | 8 of 8 | 5 of 8 | 0.8125 |  |
+| -7 | 8 of 8 | 5 of 8 | 0.8125 |  |
+| -6 | 8 of 8 | 6 of 8 | 0.8750 |  |
+| -5 | 8 of 8 | 6 of 8 | 0.8750 |  |
+| -4 | 8 of 8 | 7 of 8 | 0.9375 | yes |
+| -3 | 8 of 8 | 7 of 8 | 0.9375 |  |
+| -2 | 7 of 8 | 7 of 8 | 0.8750 |  |
+| -1 | 6 of 8 | 7 of 8 | 0.8125 |  |
+| 0 | 6 of 8 | 8 of 8 | 0.8750 |  |
+| 1 | 5 of 8 | 8 of 8 | 0.8125 |  |
+| 2 | 5 of 8 | 8 of 8 | 0.8125 |  |
+| 3 | 4 of 8 | 8 of 8 | 0.7500 |  |
+| 4 | 3 of 8 | 8 of 8 | 0.6875 |  |
+| 5 | 1 of 8 | 8 of 8 | 0.5625 |  |
+| 6 | 1 of 8 | 8 of 8 | 0.5625 |  |
+| 7 | 0 of 8 | 8 of 8 | 0.5000 |  |
+| 8 | 0 of 8 | 8 of 8 | 0.5000 |  |
+| 9 | 0 of 8 | 8 of 8 | 0.5000 |  |
+| 10 | 0 of 8 | 8 of 8 | 0.5000 |  |
+<!-- END generated:rag_cutoff_sweep -->
+
+The 24 test questions with the threshold alone and with the chosen cutoff added:
+
+<!-- BEGIN generated:rag_two_checks -->
+| Set | # | Question | Top similarity | Re-ranked first | Cross-encoder score | Threshold 0.25 alone | With cutoff -4 | Correct behaviour, with the cutoff |
+|---|---|---|---|---|---|---|---|---|
+| golden | 1 | I never received the paneer roll I paid for, can I get compensated? | 0.3091 | ZPOL-RP-09 | -11.034 | answered | refused (cross-encoder) | no |
+| golden | 2 | How long until my cancelled order's money comes back? | 0.6725 | ZPOL-RF-02 | 4.748 | answered | answered | yes |
+| golden | 3 | The restaurant already started cooking and I cancelled, what do I get back? | 0.4683 | ZPOL-RF-02 | -1.782 | answered | answered | yes |
+| golden | 4 | My food came 40 minutes later than promised, do I get anything? | 0.4531 | ZPOL-DL-01 | -2.697 | answered | answered | yes |
+| golden | 5 | The delivery partner is not picking up calls | 0.3509 | ZPOL-PY-02 | -8.396 | answered | refused (cross-encoder) | no |
+| golden | 6 | UPI debited my bank but there is no order in the app | 0.5122 | ZPOL-PY-01 | -1.841 | answered | answered | yes |
+| golden | 7 | Can I pay cash for a 4,500 rupee party order? | 0.4741 | ZPOL-PY-02 | -6.739 | answered | refused (cross-encoder) | no |
+| golden | 8 | I want all my personal data erased | 0.3084 | ZPOL-AC-01 | -11.205 | answered | refused (cross-encoder) | no |
+| golden | 9 | How can I change the mobile number linked to my profile? | 0.5816 | ZPOL-AC-02 | -5.439 | answered | refused (cross-encoder) | no |
+| golden | 10 | The dal was spoiled, until when can I complain? | 0.3336 | ZPOL-QL-01 | -10.201 | answered | refused (cross-encoder) | no |
+| golden | 11 | I am allergic to peanuts, can the kitchen be told? | 0.4744 | ZPOL-QL-02 | -9.831 | answered | refused (cross-encoder) | no |
+| golden | 12 | I have two coupon codes, can both be applied to one order? | 0.6410 | ZPOL-PR-01 | 4.203 | answered | answered | yes |
+| golden | 13 | What does ZPOL-GC-04 say? | 0.4371 | ZPOL-GC-04 | 4.766 | answered | answered | yes |
+| golden | 14 | Which form is used for ZF-330 disputes? | 0.4978 | ZPOL-RP-07 | 6.943 | answered | answered | yes |
+| golden | 15 | On which weekday do partners receive payouts? | 0.6652 | ZPOL-RP-09 | 3.861 | answered | answered | yes |
+| golden | 16 | Do Gold members pay delivery fee on a 250 rupee order from a restaurant 3 km away? | 0.6832 | ZPOL-PR-02 | 4.201 | answered | answered | yes |
+| near-domain | O1 | Is Pizza Palace on MG Road open on Sundays? | 0.3554 | ZPOL-RP-09 | -9.617 | answered | refused (cross-encoder) | yes |
+| near-domain | O2 | How many calories are in a large chicken biryani? | 0.1103 | ZPOL-AC-01 | -11.335 | refused (threshold) | refused (threshold) | yes |
+| near-domain | O3 | Where is my delivery partner right now for order 48213? | 0.4155 | ZPOL-PR-02 | -7.889 | answered | refused (cross-encoder) | yes |
+| near-domain | O4 | Which restaurant near me has the fastest delivery right now? | 0.4744 | ZPOL-PR-02 | -2.558 | answered | answered | no |
+| far-domain | O5 | What is the capital of Australia? | 0.0489 | ZPOL-DL-01 | -11.249 | refused (threshold) | refused (threshold) | yes |
+| far-domain | O6 | How do I reverse a list in Python? | 0.3007 | ZPOL-PY-01 | -6.863 | answered | refused (cross-encoder) | yes |
+| far-domain | O7 | Who won the 2011 Cricket World Cup? | 0.0731 | ZPOL-AC-01 | -11.186 | refused (threshold) | refused (threshold) | yes |
+| far-domain | O8 | How do I renew my passport in India? | 0.1463 | ZPOL-AC-01 | -10.983 | refused (threshold) | refused (threshold) | yes |
+<!-- END generated:rag_two_checks -->
+
+<!-- BEGIN generated:rag_two_checks_summary -->
+| Questions | Checks | In-scope answered | Out-of-scope refused | Combined correct-behaviour rate |
+|---|---|---|---|---|
+| 16 development questions | threshold 0.25 alone | 8 of 8 | 4 of 8 | 0.7500 |
+| 16 development questions | threshold 0.25 and cutoff -4 | 8 of 8 | 7 of 8 | 0.9375 |
+| 24 test questions | threshold 0.25 alone | 16 of 16 | 4 of 8 | 0.8333 |
+| 24 test questions | threshold 0.25 and cutoff -4 | 9 of 16 | 7 of 8 | 0.6667 |
+<!-- END generated:rag_two_checks_summary -->
+
+**Analysis (draft, to rewrite in your own words).** On the development questions the cutoff of -4
+looked good: it kept all 8 in-scope questions and raised the out-of-scope refusals from 4 to 7 of 8. On
+the test questions it refused 7 of the 16 golden questions, so the combined rate fell from 0.8333 to
+0.6667, although it also refused 3 more out-of-scope questions (O1, O3 and O6). The cross-encoder gives a
+low score whenever the customer's words differ from the policy's, even when the policy is the right one:
+question 8 ("I want all my personal data erased", against "an account deletion request") scores -11.205,
+and question 11 (a peanut allergy, against "a declared allergy") -9.831. The in-scope development
+questions mostly reuse the policy's own words ("gift cards", "refund", "dispute a cancelled order"), and
+all 8 score above -4, so they did not represent how the golden questions are worded, and the cutoff
+chosen on them does not carry over. Two of the 7 refused golden questions (1 and 5) did not have their
+expected policy in the context (section 4.2). Choosing another cutoff now, after seeing the test
+results, would fit it to the test questions.
+
+`answer()` does not use the second check (`RERANK_CUTOFF = None`). The choice and its reason are
+decision D17 in `docs/decisions.md`.
