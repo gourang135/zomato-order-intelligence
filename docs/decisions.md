@@ -419,3 +419,42 @@ its F1 score is 1, and this is better than the IQR rule and the isolation forest
 isolation forest only scores well when the contamination equals the true share of anomalies, and if
 the guess is half that or double that, its F1 drops to 0.667. The z-score needs no such guess, and it
 also works without knowing how many anomalies there are.
+
+## D15. Part D, task 3: which retriever `answer()` uses in task 4
+
+**Question.** Task 4.1 asks `answer(question)` to retrieve with the best retriever from task 3. Which of
+the four retrievers is that?
+
+**Options considered.**
+
+| Option | Retriever |
+|---|---|
+| A | (a) Dense: cosine similarity in the Chroma collection |
+| B | (b) BM25 over letter-and-digit tokens |
+| C | (c) Hybrid: reciprocal rank fusion of the dense and BM25 top 10, k = 60 |
+| D | (d) Re-ranked: the hybrid top 10 re-ordered by the cross-encoder `cross-encoder/ms-marco-MiniLM-L6-v2` |
+
+**Evidence.** The 16 golden questions (`reports/partD_support_assistant.md`, sections 3.3 and 3.4) and
+the 18 questions `What does <doc_id> say?`, one per policy (section 3.6).
+
+| Option | Golden: in the top 3 | Hit Rate at 3 | MRR | ID questions in the top 3 | ID questions not in the top 10 |
+|---|---|---|---|---|---|
+| A | 13 of 16 | 0.8125 | 0.8104 | 7 of 18 | 5 of 18 |
+| B | 12 of 16 | 0.7500 | 0.6224 | 18 of 18 | 0 of 18 |
+| C | 14 of 16 | 0.8750 | 0.7763 | 13 of 18 | 0 of 18 |
+| D | 14 of 16 | 0.8750 | 0.8631 | 18 of 18 | 0 of 18 |
+
+Against dense, the re-ranked retriever ranks questions 4 (6 to 1) and 13 (10 to 1) higher and questions
+1 (2 to 7), 3 (1 to 2) and 5 (5 to 6) lower. Its extra cost over dense: one more model (22.7 million
+parameters, 92 MB) and 10 cross-encoder runs per question.
+
+**Decision.** Option D: the re-ranked retriever.
+
+**Reason.** I chose the re-ranked retriever. On the golden set, it has the highest MRR, 0.8631 (dense:
+0.8104), and the joint-highest Hit Rate at 3, 0.875 (14 of 16; dense: 13 of 16). It also handles policy
+IDs, which customers quote: it puts the right policy in the top 3 for all 18 ID questions, while dense
+does this for only 7. The cost is small: one extra small model and 10 extra model runs per question,
+which is little next to the language model. Its main weakness is Q1, the only question it pushes out
+of the top 3: it drops to rank 7 (dense: rank 2). I accepted this because it loses one question from
+the top 3 but brings Q4 and Q13 into it, and it puts in its top 3 the 11 ID questions that dense did
+not.

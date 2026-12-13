@@ -7,7 +7,7 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 > Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
 > segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant)
-> is in progress: tasks 1 (ticket triage) and 2 (retrieval index) are done.
+> is in progress: tasks 1 (ticket triage), 2 (retrieval index) and 3 (retrieval strategies) are done.
 
 ## Environment
 
@@ -19,7 +19,8 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
   `Qwen/Qwen2.5-0.5B-Instruct`, about 1 GB, with its revision pinned in `app/llm.py`. This machine
   runs it, so no stub model is used. The sentence-embedding model (dense retrieval) is
   `sentence-transformers/all-MiniLM-L6-v2`: 384 numbers per vector, about 90 MB, revision pinned in
-  `app/index.py`. The cross-encoder is named here when task 3 adds it.
+  `app/index.py`. The cross-encoder (re-ranking) is `cross-encoder/ms-marco-MiniLM-L6-v2`: about
+  90 MB, revision pinned in `app/retrievers.py`.
 - Models go into the Hugging Face cache. Set the environment variable `HF_HOME` to choose where (this
   project used `D:\hf_cache`); otherwise it is `~/.cache/huggingface`.
 
@@ -46,6 +47,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 7. Part C, task 5: restaurant recommendation | `PYTHONPATH=. python scripts/partC_recommender.py` (about 5 seconds on CPU) | last line: `FINAL: sparsity 0.9178; test RMSE global mean 1.1751, item-based 1.0055; top 5: user 1 71, 58, 56, 46, 6; user 2 42, 68, 10, 8, 59; user 3 1, 11, 12, 13, 14` |
 | 8. Part D, task 1: ticket triage | `PYTHONPATH=. python scripts/partD_triage.py` (about 7 minutes on CPU; the first run also downloads the language model, about 1 GB) | last line: `FINAL: zero-shot accuracy 0.770 (invalid 0.000), few-shot accuracy 0.990 (invalid 0.000) on the same 100 tickets` |
 | 9. Part D, task 2: retrieval index | `PYTHONPATH=. python scripts/partD_build_index.py` (about 15 seconds on CPU; rebuilds the Chroma store `chroma_store/`, which is not committed; the first run also downloads the embedding model, about 90 MB) | last line: `FINAL: 18 policies; longest text 130 characters, longest indexed string 142; chunk size 300 leaves every policy as one chunk; cosine collection 'help_center' holds 18 entries; refund-only query returns ZPOL-RF-02, ZPOL-RF-01, ZPOL-RF-03` |
+| 10. Part D, task 3: retrieval strategies | `PYTHONPATH=. python scripts/partD_retrieval.py` (about 15 seconds on CPU; needs step 9's `chroma_store/`; the first run also downloads the cross-encoder, about 90 MB) | last line: `FINAL: 16 golden questions; Hit Rate at 3 / MRR: (a) Dense 0.8125 / 0.8104; (b) BM25 0.7500 / 0.6224; (c) Hybrid 0.8750 / 0.7763; (d) Re-ranked 0.8750 / 0.8631; policy-ID questions in the top 3: (a) Dense 7 of 18, (b) BM25 18 of 18, (c) Hybrid 13 of 18, (d) Re-ranked 18 of 18` |
 
 ### Part A outputs
 
@@ -136,6 +138,18 @@ section 2 of `reports/partD_support_assistant.md` (lengths, chunking, the store 
 a refund-only search). The code lives in `app/index.py` (corpus, splitter, embeddings, Chroma build,
 open and dense search). Chroma's telemetry is off and the collection has no embedding function of its
 own, so nothing is downloaded or sent besides the Hugging Face models.
+
+### Part D, retrieval strategies outputs
+
+`scripts/partD_retrieval.py` runs the four retrievers of `app/retrievers.py` on the 16 questions of
+`data/golden_set.json`: (a) dense retrieval from the Chroma store, (b) BM25 (`rank-bm25`) over tokens
+from `re.findall(r"[a-z0-9]+", text.lower())`, keeping only positive scores, (c) a hybrid by reciprocal
+rank fusion of the two top-10 lists with k = 60, and (d) the hybrid top 10 re-ordered by the
+cross-encoder. It writes the generated tables of section 3 of `reports/partD_support_assistant.md`:
+the rank of each question's expected policy, Hit Rate at 3 and Mean Reciprocal Rank computed from that
+table, the evidence for the failure analyses, how much the hybrid's tie rule matters, and an extra check
+on 18 questions that quote a policy identifier. Decision D15 (task 4 uses the re-ranked retriever) is in
+`docs/decisions.md`.
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this

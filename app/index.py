@@ -123,6 +123,9 @@ def build_collection(docs: pd.DataFrame, path: str = CHROMA_PATH):
 
 def open_collection(path: str = CHROMA_PATH):
     """Open the collection that scripts/partD_build_index.py persisted."""
+    # Checked first because a Chroma client would silently create an empty store in a missing folder.
+    if not (Path(path) / "chroma.sqlite3").is_file():
+        raise FileNotFoundError(f"no Chroma store in {path}/: run scripts/partD_build_index.py first")
     return client(path).get_collection(COLLECTION, embedding_function=None)
 
 
