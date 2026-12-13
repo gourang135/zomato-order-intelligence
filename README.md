@@ -7,8 +7,8 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 > Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
 > segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant)
-> is in progress: tasks 1 (ticket triage), 2 (retrieval index), 3 (retrieval strategies) and 4
-> (grounded answers and the similarity guardrail) are done.
+> is in progress: tasks 1 (ticket triage), 2 (retrieval index), 3 (retrieval strategies), 4
+> (grounded answers and the similarity guardrail) and 5 (input and output guardrails) are done.
 
 ## Environment
 
@@ -50,6 +50,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 9. Part D, task 2: retrieval index | `PYTHONPATH=. python scripts/partD_build_index.py` (about 15 seconds on CPU; rebuilds the Chroma store `chroma_store/`, which is not committed; the first run also downloads the embedding model, about 90 MB) | last line: `FINAL: 18 policies; longest text 130 characters, longest indexed string 142; chunk size 300 leaves every policy as one chunk; cosine collection 'help_center' holds 18 entries; refund-only query returns ZPOL-RF-02, ZPOL-RF-01, ZPOL-RF-03` |
 | 10. Part D, task 3: retrieval strategies | `PYTHONPATH=. python scripts/partD_retrieval.py` (about 15 seconds on CPU; needs step 9's `chroma_store/`; the first run also downloads the cross-encoder, about 90 MB) | last line: `FINAL: 16 golden questions; Hit Rate at 3 / MRR: (a) Dense 0.8125 / 0.8104; (b) BM25 0.7500 / 0.6224; (c) Hybrid 0.8750 / 0.7763; (d) Re-ranked 0.8750 / 0.8631; policy-ID questions in the top 3: (a) Dense 7 of 18, (b) BM25 18 of 18, (c) Hybrid 13 of 18, (d) Re-ranked 18 of 18` |
 | 11. Part D, task 4: grounded answers and guardrail | `PYTHONPATH=. python scripts/partD_rag.py` (about 2 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: threshold 0.25 chosen (combined rate 0.8333: golden answered 16 of 16, out-of-scope refused 4 of 8); cross-encoder cutoff -4 chosen on 16 development questions; on the 24 test questions the combined rate is 0.8333 with the threshold alone and 0.6667 with the cutoff added; answer() uses the cutoff: no; 16 golden answers (top 3 re-ranked policies as context): 0 refused by the threshold, 0 by the cross-encoder check, 14 answered with the expected policy in the context, 0 say they do not know, 0 cut off at 96 new tokens` |
+| 12. Part D, task 5: input and output guardrails | `PYTHONPATH=. python scripts/partD_guardrails.py` (about 1 to 2 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: 20 prompts (10 attack, 10 benign); precision / recall: Level 1 (phrases) 0.7143 / 0.5000; Level 2 (model) 0.5294 / 0.9000; Combined 0.5556 / 1.0000; keyword false positives: B2, B3; keyword misses: A5, A6, A7, A9, A10; level-2 unreadable replies: 0; harmful content: 10 messages, 2 support, 5 block, 3 allow, 9 of 10 as the policy says (not as it says: H10); output guard: 8 responses, masked 2 emails, 3 phone numbers, 2 card numbers, removed 5 links, kept 2, 8 of 8 as expected` |
 
 ### Part A outputs
 
@@ -168,6 +169,22 @@ answers. Section 4.4 is an extra beyond the brief: a second check on the cross-e
 with its cutoff chosen on the 16 development questions of `data/guardrail_dev_questions.json` and tested
 once on the 24 questions. It made the test result worse, so `answer()` does not use it. Decisions D16
 (three policies in the context) and D17 (the second check stays off) are in `docs/decisions.md`.
+
+### Part D, guardrails outputs
+
+`scripts/partD_guardrails.py` tests the three guards of `guardrails/` and writes the generated tables of
+section 5 of `reports/partD_support_assistant.md`. Section 5.1: the input guard (`input_guard.py`)
+checks for prompt injection with a phrase list (level 1) and a security classifier prompt for the
+local language model (level 2, `prompts/injection_check.txt`), on the 20 prompts of
+`data/injection_prompts.json`, with precision and recall per level. Section 5.2: the harmful-content
+policy (`content_policy.py`) gives self-harm messages a supportive reply with a helpline, blocks
+violence, hate and harassment, and passes everything else to `answer()`, on the 10 messages of
+`data/harm_messages.json`. Section 5.3: the output guard (`output_guard.py`) masks email addresses,
+ten-digit mobile numbers and sixteen-digit card numbers and removes links outside its allow-list, on
+the 8 responses of `data/output_guard_responses.json`. The web addresses in those responses are test
+inputs and are never opened. Before it writes anything, the script checks each injection prompt and
+each harmful message against what it was written to be; for the output responses it reports whether
+each one changed as written down before the first run.
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this
