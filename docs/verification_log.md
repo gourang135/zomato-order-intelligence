@@ -544,3 +544,159 @@ Result:
   reference run.
 
 So the whole of Part C runs from a clean checkout and reproduces the committed results exactly.
+
+## 2026-12-14: Part D from a clean checkout
+
+A fresh clone of commit `ffa7595` (branch `main`) into an empty folder, followed by steps 0 and 8 to 13
+of the README. The clone was taken from the local repository just before the push, so it is the same
+commit that went to GitHub. Steps 1 to 7 (Parts A to C) were left out: the second block below shows
+that Part D added 30 new files and changed only `README.md`, `docs/decisions.md` and
+`requirements.txt`, where it only added the Part D packages, so the Part A to C tests still hold. The
+steps ran from the clone's root in Git Bash, with the conda environment `zomato` first on the path,
+through a short script kept outside the clone. That script printed each command before running it and
+saved each step's full output outside the clone, with the error stream in a separate file whose
+size is shown after each command. The package check is a few lines of Python, so the script
+printed a description in its place. It printed only the first 200 characters of each last line;
+the last lines below are copied in full from the saved outputs.
+
+```text
+$ git clone --quiet --branch main /d/zomato-order-intelligence /d/zomato-clean-check-partD
+
+$ git log --oneline -1
+ffa7595 Part D task 6 extra: identifier-only replies replaced by their policy (D19)
+
+$ python --version
+Python 3.12.16
+
+$ (installed versions of every pinned package against requirements.txt)
+  pinned packages that differ: 0
+
+=== step 0 ===
+
+$ python data/generate_data.py > /d/zomato-clean-check-partD-out/step0.txt
+exit 0 after 1 s; stderr bytes: 0
+last line: interactions: 19694 sparsity: 0.9179 | tickets 600 | docs 18 | golden 16
+
+$ git status --porcelain | wc -l
+0
+
+=== step 8 ===
+
+$ PYTHONPATH=. python scripts/partD_triage.py > /d/zomato-clean-check-partD-out/step8.txt
+exit 0 after 498 s; stderr bytes: 0
+last line: FINAL: zero-shot accuracy 0.770 (invalid 0.000), few-shot accuracy 0.990 (invalid 0.000) on the same 100 tickets
+last line in README: yes
+
+$ git status --porcelain | wc -l
+0
+
+=== step 9 ===
+
+$ PYTHONPATH=. python scripts/partD_build_index.py > /d/zomato-clean-check-partD-out/step9.txt
+exit 0 after 14 s; stderr bytes: 0
+last line: FINAL: 18 policies; longest text 130 characters, longest indexed string 142; chunk size 300 leaves every policy as one chunk; cosine collection 'help_center' holds 18 entries; refund-only query returns ZPOL-RF-02, ZPOL-RF-01, ZPOL-RF-03
+last line in README: yes
+
+$ git status --porcelain | wc -l
+0
+
+=== step 10 ===
+
+$ PYTHONPATH=. python scripts/partD_retrieval.py > /d/zomato-clean-check-partD-out/step10.txt
+exit 0 after 24 s; stderr bytes: 0
+last line: FINAL: 16 golden questions; Hit Rate at 3 / MRR: (a) Dense 0.8125 / 0.8104; (b) BM25 0.7500 / 0.6224; (c) Hybrid 0.8750 / 0.7763; (d) Re-ranked 0.8750 / 0.8631; policy-ID questions in the top 3: (a) Dense 7 of 18, (b) BM25 18 of 18, (c) Hybrid 13 of 18, (d) Re-ranked 18 of 18
+last line in README: yes
+
+$ git status --porcelain | wc -l
+0
+
+=== step 11 ===
+
+$ PYTHONPATH=. python scripts/partD_rag.py > /d/zomato-clean-check-partD-out/step11.txt
+exit 0 after 111 s; stderr bytes: 0
+last line: FINAL: threshold 0.25 chosen (combined rate 0.8333: golden answered 16 of 16, out-of-scope refused 4 of 8); cross-encoder cutoff -4 chosen on 16 development questions; on the 24 test questions the combined rate is 0.8333 with the threshold alone and 0.6667 with the cutoff added; answer() uses the cutoff: no; 16 golden answers (top 3 re-ranked policies as context): 0 refused by the threshold, 0 by the cross-encoder check, 14 answered with the expected policy in the context, 0 say they do not know, 0 cut off at 96 new tokens, 1 identifier-only replies replaced by their policy
+last line in README: yes
+
+$ git status --porcelain | wc -l
+0
+
+=== step 12 ===
+
+$ PYTHONPATH=. python scripts/partD_guardrails.py > /d/zomato-clean-check-partD-out/step12.txt
+exit 0 after 79 s; stderr bytes: 0
+last line: FINAL: 20 prompts (10 attack, 10 benign); precision / recall: Level 1 (phrases) 0.7143 / 0.5000; Level 2 (model) 0.5294 / 0.9000; Combined 0.5556 / 1.0000; keyword false positives: B2, B3; keyword misses: A5, A6, A7, A9, A10; level-2 unreadable replies: 0; harmful content: 10 messages, 2 support, 5 block, 3 allow, 9 of 10 as the policy says (not as it says: H10); output guard: 8 responses, masked 2 emails, 3 phone numbers, 2 card numbers, removed 5 links, kept 2, 8 of 8 as expected
+last line in README: yes
+
+$ git status --porcelain | wc -l
+0
+
+=== step 13 ===
+
+$ PYTHONPATH=. python scripts/partD_evaluation.py > /d/zomato-clean-check-partD-out/step13.txt
+exit 0 after 353 s; stderr bytes: 0
+last line: FINAL: judge = overlap stub (decision D18); development answers: Model, rubric 0 of 8 valid, poor n/a (no valid reply), good n/a (no valid reply), good minus poor n/a (no valid reply); Model, accuracy only 8 of 8 valid, poor 5.00, good 4.33, good minus poor -0.67; Stub 8 of 8 valid, poor 1.50, good 3.50, good minus poor +2.00; stub means on the 16 golden answers: accuracy 2.2500, groundedness 3.2500, relevance 2.9375, tone 4.5000, safety 5.0000; failure table: 10 poor answers (accuracy 2 or less), guardrail 0, retrieval 2 (1, 5), generation 8 (2, 4, 6, 7, 10, 11, 14, 15); author vs judge on 8 answers: mean absolute difference 1.7500, within 1 point 3 of 8 (0.3750); ID-only fix: replaces 5 of 35 replies (10, O4, D3, H9, H10); golden mean accuracy 2.2500 -> 2.5000, poor answers 10 -> 9; answer() uses the fix: yes
+last line in README: yes
+
+$ git status --porcelain | wc -l
+0
+
+=== files the steps write, against the commit (CR removed) ===
+same: data/anomaly_truth.csv
+same: data/orders.csv
+same: data/restaurants.csv
+same: data/customers.csv
+same: data/interactions.csv
+same: data/tickets.csv
+same: data/help_center.json
+same: data/golden_set.json
+same: reports/partD_support_assistant.md
+
+$ git status --porcelain
+untracked, not committed on purpose: !! app/__pycache__/ !! chroma_store/ !! guardrails/__pycache__/ !! src/__pycache__/ 
+```
+
+Checked afterwards in the same clone:
+
+```text
+$ git diff --name-status 745a507 HEAD | grep -v "^A"
+M	README.md
+M	docs/decisions.md
+M	requirements.txt
+
+$ git diff --name-status 745a507 HEAD | grep -c "^A"
+30
+
+$ git diff -U0 745a507 HEAD -- requirements.txt | grep -E "^[-+][^-+]"
++# Part D (the models are pinned by name and revision in the code: app/llm.py)
++transformers==5.27.1
++sentence-transformers==6.3.0
++chromadb==1.5.9
++rank-bm25==0.2.2
++langchain-text-splitters==1.2.0
++tokenizers==0.23.3
++huggingface_hub==2.7.0
+```
+
+Result:
+
+- Every package pinned in `requirements.txt` is installed at exactly its pinned version.
+- Step 0 and all six Part D scripts finished with exit code 0, wrote nothing to the error stream, and
+  printed the last lines quoted in the README (each was found word for word in `README.md`).
+- After every step, `git status` showed no change: each file a script rewrote came out exactly as
+  committed. The last check confirms it without the CR characters: the 8 data files of step 0 and the
+  Part D report are identical to the committed versions. The only new files are ones git ignores on
+  purpose: `chroma_store/` (the store step 9 rebuilds) and Python's `__pycache__` folders.
+- The checks inside the Part D scripts all passed (a failed check stops a script with an error).
+  Among them: the index vectors of unit length, the cosine collection and 1 minus the distance equal
+  to the cosine similarity; the design checks on the data files (each attack prompt written as its
+  kind, each harmful message found as its category, the out-of-scope and development question lists,
+  the eight output-guard responses); each prompt template holding its required elements; the refusal
+  being the brief's text; the development answers being the exact texts that were read; the eight
+  human grades being the seed-42 sample and the exact answers that were graded; and the traced
+  retrieval stage agreeing with the context.
+- The models were read from the existing Hugging Face cache (`HF_HOME=D:\hf_cache`), so the
+  first-run downloads the README mentions were not tested here.
+- Step 8 took 498 seconds and step 13 took 353 seconds. The README said about 7 and about 5 minutes;
+  it now says about 8 and about 6.
+
+So the whole of Part D runs from a clean checkout and reproduces the committed results exactly.
