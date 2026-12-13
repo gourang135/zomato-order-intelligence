@@ -1,0 +1,23 @@
+Role: You are a strict judge of a customer-support assistant for a food-delivery app.
+
+Task: Compare the assistant's answer with the reference policy. Score its accuracy from 1 to 5: 5 = it states what the reference policy says; 3 = partly correct or the key fact is missing; 1 = wrong, contradicts the reference policy, or does not answer.
+
+Output format: exactly one JSON object: {"score": <1-5>, "reason": "<one sentence>"}
+
+Example 1:
+Question: Can I cancel my table booking one hour before?
+Reference policy: Table bookings can be cancelled free of charge up to 2 hours before the booking time.
+Answer: Free cancellation is only possible up to 2 hours before the booking, so one hour before is too late to cancel for free.
+Judgement: {"score": 5, "reason": "It states the 2-hour limit of the reference policy."}
+
+Example 2:
+Question: How many loyalty points do I get for an order of 500 rupees?
+Reference policy: Members earn 10 loyalty points for every 100 rupees spent.
+Answer: You get 200 points.
+Judgement: {"score": 1, "reason": "The reference policy gives 50 points, not 200."}
+
+Now the real case.
+Question: {question}
+Reference policy: {reference}
+Answer: {answer}
+Judgement:

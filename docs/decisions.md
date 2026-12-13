@@ -542,3 +542,37 @@ words, and all 8 score above -4.
 only refused 4 of 8 out-of-scope questions. But with the cross-encoder, it only answered 9 out of 16 real
 questions, and it refused 7 of 8 out-of-scope questions. So for me, it was not a good trade-off to get
 the out-of-scope questions right rather than the real questions answered.
+
+## D18. Part D, task 6: which judge scores the assistant's answers?
+
+**Question.** Task 6 needs a judge that scores answers on the five dimensions of
+`prompts/judge_rubric.txt`. The brief allows the local language model or a deterministic overlap-based
+stub. Which one judges the answers to the 16 golden questions?
+
+**Options considered.**
+
+| Option | Judge |
+|---|---|
+| A | The overlap-based stub (`stub_judge` in `app/judge.py`) |
+| B | The local model with a simpler prompt that asks for accuracy only (`prompts/judge_accuracy_only.txt`) |
+| C | The local model with the rubric as written (`prompts/judge_rubric.txt`) |
+
+**Evidence.** `reports/partD_support_assistant.md`, section 6.1. Before any golden answer was judged,
+the three judges were tried on the assistant's answers to the 8 in-scope development questions of
+section 4.4. By Claude's reading, 2 of those answers are poor (D1 says the opposite of its policy; D3 is
+only the policy identifier) and 6 are good.
+
+| Option | Valid replies | Accuracy score given to the 2 poor answers (lower is right) | Accuracy score given to the 6 good answers (higher is right) | Good minus poor |
+|---|---|---|---|---|
+| A | 8 of 8 | 1.50 | 3.50 | +2.00 |
+| B | 8 of 8 | 5.00 | 4.33 | -0.67 |
+| C | 0 of 8 | n/a | n/a | n/a |
+
+B gave both poor answers 5 and two of the good answers 3. C replied with scores but no reasons, or with
+a paragraph of prose. The stub has weaknesses of its own (section 6.1): it rewards copying the policy,
+punishes short answers and cannot see meaning.
+
+**Decision.** Option A: the overlap-based stub.
+
+**Reason.** I chose the overlap stub because it was the only judge that told poor answers from good
+ones.

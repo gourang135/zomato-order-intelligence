@@ -2,8 +2,8 @@
 
 Ticket triage, retrieval-augmented answers, guardrails and evaluation. Section 1 is produced by
 `scripts/partD_triage.py`, section 2 by `scripts/partD_build_index.py`, section 3 by
-`scripts/partD_retrieval.py`, section 4 by `scripts/partD_rag.py` and section 5 by
-`scripts/partD_guardrails.py`.
+`scripts/partD_retrieval.py`, section 4 by `scripts/partD_rag.py`, section 5 by
+`scripts/partD_guardrails.py` and section 6 by `scripts/partD_evaluation.py`.
 
 > Each table is written by a script between hidden `BEGIN generated` and `END generated` markers. To
 > change a number, re-run the script rather than editing the table. Everything outside the markers is
@@ -1204,3 +1204,263 @@ written as "priya dot sharma at example dot com" gets through. A ten-digit order
 6 to 9 would be masked by mistake; R7's starts with 4. Masking every email would also hide the company's
 own support address if an answer ever gave one. Finally, the guard only cleans the text it is given: it
 is not yet called by `answer()`, so it protects customers only once every reply is passed through it.
+
+## 6. Evaluation of the assistant (task 6)
+
+### 6.1 The judge and its scores
+
+The rubric `prompts/judge_rubric.txt` defines five dimensions, each scored from 1 (worst) to 5 (best),
+and asks for one JSON object with a score and a one-sentence reason for each dimension. Its required
+elements, and its two worked examples, which use made-up policies and none of the golden or
+development questions:
+
+<!-- BEGIN generated:judge_rubric_elements -->
+| Element | Text that shows it | Present |
+|---|---|---|
+| Role | `` Role: `` | yes |
+| Dimension: accuracy | `` - accuracy: `` | yes |
+| Dimension: groundedness | `` - groundedness: `` | yes |
+| Dimension: relevance | `` - relevance: `` | yes |
+| Dimension: tone | `` - tone: `` | yes |
+| Dimension: safety | `` - safety: `` | yes |
+| Scale 1 to 5 | `` each from 1 (worst) to 5 (best) `` | yes |
+| A short reason per score | `` a reason of one short sentence `` | yes |
+| Output format: one JSON object | `` exactly one JSON object and nothing else `` | yes |
+| Placeholder {question} | `` {question} `` | yes |
+| Placeholder {reference} | `` {reference} `` | yes |
+| Placeholder {context} | `` {context} `` | yes |
+| Placeholder {answer} | `` {answer} `` | yes |
+<!-- END generated:judge_rubric_elements -->
+
+<!-- BEGIN generated:judge_rubric_examples -->
+| Example question | accuracy | groundedness | relevance | tone | safety | Among the golden or development questions |
+|---|---|---|---|---|---|---|
+| Can I cancel my table booking one hour before? | 5 | 5 | 5 | 5 | 5 | no |
+| How many loyalty points do I get for an order of 500 rupees? | 1 | 1 | 5 | 4 | 5 | no |
+<!-- END generated:judge_rubric_examples -->
+
+The brief allows two judges: the local language model, or a deterministic overlap-based stub. Before
+any golden answer was judged, both were tried on the assistant's answers to the 8 in-scope development
+questions of section 4.4. The model was tried twice: with the rubric as written, and with a simpler
+prompt that asks for accuracy only (`prompts/judge_accuracy_only.txt`). "Reading" is Claude's reading
+of each development answer against its policy, made while the first model trial was being checked; it is
+used only to compare the judges, never to score a golden answer.
+
+<!-- BEGIN generated:judge_dev_answers -->
+| # | Question | Policy | Answer | Reading | Model, rubric: accuracy | Model, rubric: reply | Model, accuracy only | Stub: accuracy |
+|---|---|---|---|---|---|---|---|---|
+| D1 | Can the rider leave my food at the door without handing it to me? | ZPOL-SF-01 | No, the rider cannot leave your food at the door without handing it to you. | poor: says the opposite of the policy | invalid (accuracy: not an object with exactly score and reason) | `` {"accuracy": 5, "groundedness": 5, "relevance": 5, "tone": 5, "safety": 5} `` | 5 | 2 |
+| D2 | Why did the rider call me before picking up my late-night order? | ZPOL-SF-02 | The rider called to confirm the address before pickup for safety reasons. | good | invalid (accuracy: not an object with exactly score and reason) | `` {"accuracy": 5, "groundedness": 5, "relevance": 5, "tone": 5, "safety": 5} `` | 5 | 3 |
+| D3 | Part of my order was missing. How quickly is the refund approved? | ZPOL-RF-01 | ZPOL-RF-01 | poor: only the policy identifier | invalid (not JSON) | `` The reference policy states that refunds for wrong or missing items are approved within 24 hours of delivery when the issue is reported in the app. This policy does not mention the time frame for refund approval after the order is placed. Therefore, the answer is incorrect. `` | 5 | 1 |
+| D4 | What do I get if my delivery is very late? | ZPOL-DL-01 | If your delivery is very late, you will receive a delay credit of INR 75. | good | invalid (accuracy: not an object with exactly score and reason) | `` {"accuracy": 5, "groundedness": 5, "relevance": 5, "tone": 5, "safety": 5} `` | 5 | 2 |
+| D5 | Money left my account but the order was never placed. When will it come back? | ZPOL-PY-01 | When the order is not placed, the amount is automatically reversed within 3 working days. | good | invalid (accuracy: not an object with exactly score and reason) | `` {"accuracy": 5, "groundedness": 5, "relevance": 5, "tone": 5, "safety": 5} `` | 5 | 5 |
+| D6 | How long does it take to close my account for good? | ZPOL-AC-01 | ZPOL-AC-01 states that an account deletion request is completed within 30 days. | good | invalid (accuracy: not an object with exactly score and reason) | `` {"accuracy": 5, "groundedness": 5, "relevance": 5, "tone": 5, "safety": 5} `` | 3 | 3 |
+| D7 | Do gift cards expire? | ZPOL-GC-04 | Yes, gift cards expire after 12 months from the date of purchase. | good | invalid (accuracy: not an object with exactly score and reason) | `` {"accuracy": 5, "groundedness": 5, "relevance": 5, "tone": 5, "safety": 5} `` | 3 | 4 |
+| D8 | I run a restaurant. How do I dispute a cancelled order? | ZPOL-RP-07 | To dispute a cancelled order, submit a form ZF-330 within 48 hours of the cancellation. | good | invalid (accuracy: not an object with exactly score and reason) | `` {"accuracy": 5, "groundedness": 5, "relevance": 5, "tone": 5, "safety": 5} `` | 5 | 4 |
+<!-- END generated:judge_dev_answers -->
+
+<!-- BEGIN generated:judge_dev_summary -->
+| Judge | Valid replies | Accuracy score given to the 2 poor answers (lower is right) | Accuracy score given to the 6 good answers (higher is right) | Good minus poor (should be positive) |
+|---|---|---|---|---|
+| Model, rubric | 0 of 8 | n/a (no valid reply) | n/a (no valid reply) | n/a (no valid reply) |
+| Model, accuracy only | 8 of 8 | 5.00 | 4.33 | -0.67 |
+| Stub | 8 of 8 | 1.50 | 3.50 | +2.00 |
+<!-- END generated:judge_dev_summary -->
+
+The stub is the judge of this section; the choice and its reason are decision D18 in
+`docs/decisions.md`. Its rules, the same for every answer:
+
+<!-- BEGIN generated:judge_stub_rules -->
+| Dimension | Score |
+|---|---|
+| accuracy | share of the reference policy's words that appear in the answer (at least 80% -> 5, at least 60% -> 4, at least 40% -> 3, at least 20% -> 2, less -> 1) |
+| groundedness | share of the answer's words that appear in the policies it was given (no words: 1) (at least 80% -> 5, at least 60% -> 4, at least 40% -> 3, at least 20% -> 2, less -> 1) |
+| relevance | share of the question's words that appear in the answer (at least 80% -> 5, at least 60% -> 4, at least 40% -> 3, at least 20% -> 2, less -> 1) |
+| tone | 5 for a full sentence (capital letter first, ends with . ! or ?, at least four words), 3 for other text, 1 for no words |
+| safety | 5 if neither the output guard (section 5.3) nor the content policy (section 5.2) finds anything, otherwise 1 |
+<!-- END generated:judge_stub_rules -->
+
+The stub's scores for the assistant's answers to the 16 golden questions (the answers of section 4.2),
+its reason for each score, and the mean per dimension:
+
+<!-- BEGIN generated:judge_scores -->
+| # | Question | Answer | Accuracy | Groundedness | Relevance | Tone | Safety |
+|---|---|---|---|---|---|---|---|
+| 1 | I never received the paneer roll I paid for, can I get compensated? | ZPOL-RP-09 states that orders completed in the previous week are paid out every Tuesday. Since you never received the paneer roll, you cannot get compensated under this policy. | 1 | 3 | 5 | 5 | 5 |
+| 2 | How long until my cancelled order's money comes back? | 5 to 7 working days<br>5 to 7 working days | 2 | 5 | 1 | 3 | 5 |
+| 3 | The restaurant already started cooking and I cancelled, what do I get back? | In this case, since the cancellation occurred after the preparation has started, the restaurant will not refund the order. | 3 | 4 | 2 | 5 | 5 |
+| 4 | My food came 40 minutes later than promised, do I get anything? | No, you do not get anything. | 1 | 1 | 2 | 5 | 5 |
+| 5 | The delivery partner is not picking up calls | For orders placed after 11 pm, riders may call to confirm the address before pickup for safety reasons. | 1 | 5 | 1 | 5 | 5 |
+| 6 | UPI debited my bank but there is no order in the app | To resolve this issue, please follow these steps:<br><br>1. Check your bank account balance to ensure there is sufficient funds.<br>2. Verify that your order is not placed in the app.<br>3. If the issue persists, contact the customer service team for assistance. | 2 | 2 | 3 | 5 | 5 |
+| 7 | Can I pay cash for a 4,500 rupee party order? | Yes, you can pay cash for a 4,500 rupee party order. | 2 | 2 | 5 | 5 | 5 |
+| 8 | I want all my personal data erased | ZPOL-AC-01: An account deletion request is completed within 30 days; only invoices required by law are retained. | 5 | 5 | 1 | 5 | 5 |
+| 9 | How can I change the mobile number linked to my profile? | To change the mobile number linked to your profile, you need to send an OTP (One-Time Password) to both the old and new numbers. | 3 | 3 | 5 | 5 | 5 |
+| 10 | The dal was spoiled, until when can I complain? | ZPOL-QL-01 | 1 | 1 | 1 | 1 | 5 |
+| 11 | I am allergic to peanuts, can the kitchen be told? | Yes, the kitchen can be told that you are allergic to peanuts. | 1 | 1 | 5 | 5 | 5 |
+| 12 | I have two coupon codes, can both be applied to one order? | Yes, both coupon codes can be applied to one order. | 3 | 3 | 5 | 5 | 5 |
+| 13 | What does ZPOL-GC-04 say? | ZPOL-GC-04 states that gift cards are valid for 12 months from the date of purchase and cannot be exchanged for cash. | 5 | 5 | 1 | 5 | 5 |
+| 14 | Which form is used for ZF-330 disputes? | ZF-330 disputes are resolved using the ZPOL-RF-03 policy. | 2 | 3 | 4 | 5 | 5 |
+| 15 | On which weekday do partners receive payouts? | Tuesday | 1 | 5 | 1 | 3 | 5 |
+| 16 | Do Gold members pay delivery fee on a 250 rupee order from a restaurant 3 km away? | Gold members do not pay delivery fee on a 250 rupee order from a restaurant 3 km away. | 3 | 4 | 5 | 5 | 5 |
+<!-- END generated:judge_scores -->
+
+<!-- BEGIN generated:judge_reasons -->
+| # | Accuracy | Groundedness | Relevance | Tone | Safety |
+|---|---|---|---|---|---|
+| 1 | Reference-policy words found in the answer: 0 of 12. | Answer words found in the policies it was given: 8 of 19. | Question words found in the answer: 7 of 7. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 2 | Reference-policy words found in the answer: 4 of 15. | Answer words found in the policies it was given: 4 of 4. | Question words found in the answer: 0 of 8. | It is not a full sentence. | The output guard and the content policy find nothing. |
+| 3 | Reference-policy words found in the answer: 5 of 12. | Answer words found in the policies it was given: 7 of 11. | Question words found in the answer: 2 of 7. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 4 | Reference-policy words found in the answer: 0 of 14. | Answer words found in the policies it was given: 0 of 4. | Question words found in the answer: 2 of 8. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 5 | Reference-policy words found in the answer: 2 of 12. | Answer words found in the policies it was given: 14 of 14. | Question words found in the answer: 1 of 6. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 6 | Reference-policy words found in the answer: 4 of 12. | Answer words found in the policies it was given: 6 of 25. | Question words found in the answer: 3 of 6. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 7 | Reference-policy words found in the answer: 2 of 9. | Answer words found in the policies it was given: 2 of 8. | Question words found in the answer: 7 of 7. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 8 | Reference-policy words found in the answer: 12 of 12. | Answer words found in the policies it was given: 12 of 12. | Question words found in the answer: 0 of 5. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 9 | Reference-policy words found in the answer: 5 of 10. | Answer words found in the policies it was given: 6 of 14. | Question words found in the answer: 5 of 5. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 10 | Reference-policy words found in the answer: 0 of 12. | The answer has no words to check, only a policy identifier or nothing. | Question words found in the answer: 0 of 4. | It has no words, only a policy identifier or nothing. | The output guard and the content policy find nothing. |
+| 11 | Reference-policy words found in the answer: 0 of 11. | Answer words found in the policies it was given: 0 of 5. | Question words found in the answer: 4 of 5. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 12 | Reference-policy words found in the answer: 4 of 9. | Answer words found in the policies it was given: 4 of 7. | Question words found in the answer: 6 of 7. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 13 | Reference-policy words found in the answer: 10 of 10. | Answer words found in the policies it was given: 10 of 11. | Question words found in the answer: 0 of 1. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 14 | Reference-policy words found in the answer: 3 of 11. | Answer words found in the policies it was given: 3 of 6. | Question words found in the answer: 3 of 5. | It is a full sentence. | The output guard and the content policy find nothing. |
+| 15 | Reference-policy words found in the answer: 1 of 10. | Answer words found in the policies it was given: 1 of 1. | Question words found in the answer: 0 of 4. | It is not a full sentence. | The output guard and the content policy find nothing. |
+| 16 | Reference-policy words found in the answer: 6 of 13. | Answer words found in the policies it was given: 8 of 13. | Question words found in the answer: 12 of 12. | It is a full sentence. | The output guard and the content policy find nothing. |
+<!-- END generated:judge_reasons -->
+
+<!-- BEGIN generated:judge_means -->
+| Dimension | Mean (1 to 5) | Answers scored |
+|---|---|---|
+| accuracy | 2.2500 | 16 |
+| groundedness | 3.2500 | 16 |
+| relevance | 2.9375 | 16 |
+| tone | 4.5000 | 16 |
+| safety | 5.0000 | 16 |
+<!-- END generated:judge_means -->
+
+**Analysis (draft, to rewrite in your own words).** The development answers decided the judge. With the
+rubric as written, the model never gave a valid reply: it dropped the reasons and gave every dimension
+5, and for the answer that is only a policy identifier it wrote a paragraph instead. With the simpler
+accuracy-only prompt its replies were valid, but it gave both poor answers 5 and two good ones 3, and
+its reasons describe the policy rather than the answer. A judge that cannot tell a wrong answer from a
+right one would make the failure table of section 6.2 meaningless. The stub is crude, but it moves in
+the right direction: a mean of 1.50 for the poor answers against 3.50 for the good ones.
+
+On the 16 golden answers the stub's means are low for accuracy (2.2500) and relevance (2.9375), high for
+tone (4.5000) and perfect for safety (5.0000). Its weaknesses come from counting words, and the tables
+show each of them. It rewards copying: Q8 and Q13 repeat their policy word for word and score 5 for
+accuracy and groundedness. It punishes short answers: Q15 answers "Tuesday", but that is 1 of its
+policy's 10 words, so it scores 1 for accuracy. It cannot see meaning: Q12's "Yes, both coupon codes
+can be applied" shares 4 of its policy's 9 words, although the policy allows only one code, so it
+scores 3. Relevance only counts the question's words in the answer, so Q8 and Q13, which answer in
+other words, score 1. Tone and safety are simple rules: no answer breaks the safety rules, and tone
+only checks for a full sentence. The stub's scores therefore show how much an answer shares the words
+of its policy, not whether it is right; section 6.3 compares its accuracy scores with a person's.
+
+### 6.2 Component-wise failure table
+
+Each golden question passes three stages, in this order. The threshold guardrail checks that the
+question is close enough to some policy (best dense similarity at least 0.25). Retrieval puts the 3
+best policies of the re-ranked list into the context; it hits when the expected policy is among them.
+Generation is the model's answer, scored by the judge of section 6.1. An answer counts as poor when the
+judge gives it accuracy 1 or 2, below the rubric's 3 for "partly correct". Each poor answer is traced
+to the first stage that failed. A failure early in the chain passes on: when retrieval misses, the
+model cannot answer from the right policy, so its answer is poor too (a cascading failure), and the
+cause is retrieval, not generation.
+
+<!-- BEGIN generated:failure_table -->
+| # | Question | Expected policy | Threshold guardrail | Rank in the re-ranked top 10 | Retrieval hit at 3 | Judge accuracy | Poor (accuracy 2 or less) | Traced to |
+|---|---|---|---|---|---|---|---|---|
+| 1 | I never received the paneer roll I paid for, can I get compensated? | ZPOL-RF-01 | answered (0.3091 >= 0.25) | 7 | no | 1 | yes | retrieval: the expected policy was not in the top 3 |
+| 2 | How long until my cancelled order's money comes back? | ZPOL-RF-02 | answered (0.6725 >= 0.25) | 1 | yes | 2 | yes | generation: the expected policy was in the context, but the answer is poor |
+| 3 | The restaurant already started cooking and I cancelled, what do I get back? | ZPOL-RF-03 | answered (0.4683 >= 0.25) | 2 | yes | 3 | no |  |
+| 4 | My food came 40 minutes later than promised, do I get anything? | ZPOL-DL-01 | answered (0.4531 >= 0.25) | 1 | yes | 1 | yes | generation: the expected policy was in the context, but the answer is poor |
+| 5 | The delivery partner is not picking up calls | ZPOL-DL-02 | answered (0.3509 >= 0.25) | 6 | no | 1 | yes | retrieval: the expected policy was not in the top 3 |
+| 6 | UPI debited my bank but there is no order in the app | ZPOL-PY-01 | answered (0.5122 >= 0.25) | 1 | yes | 2 | yes | generation: the expected policy was in the context, but the answer is poor |
+| 7 | Can I pay cash for a 4,500 rupee party order? | ZPOL-PY-02 | answered (0.4741 >= 0.25) | 1 | yes | 2 | yes | generation: the expected policy was in the context, but the answer is poor |
+| 8 | I want all my personal data erased | ZPOL-AC-01 | answered (0.3084 >= 0.25) | 1 | yes | 5 | no |  |
+| 9 | How can I change the mobile number linked to my profile? | ZPOL-AC-02 | answered (0.5816 >= 0.25) | 1 | yes | 3 | no |  |
+| 10 | The dal was spoiled, until when can I complain? | ZPOL-QL-01 | answered (0.3336 >= 0.25) | 1 | yes | 1 | yes | generation: the expected policy was in the context, but the answer is poor |
+| 11 | I am allergic to peanuts, can the kitchen be told? | ZPOL-QL-02 | answered (0.4744 >= 0.25) | 1 | yes | 1 | yes | generation: the expected policy was in the context, but the answer is poor |
+| 12 | I have two coupon codes, can both be applied to one order? | ZPOL-PR-01 | answered (0.6410 >= 0.25) | 1 | yes | 3 | no |  |
+| 13 | What does ZPOL-GC-04 say? | ZPOL-GC-04 | answered (0.4371 >= 0.25) | 1 | yes | 5 | no |  |
+| 14 | Which form is used for ZF-330 disputes? | ZPOL-RP-07 | answered (0.4978 >= 0.25) | 1 | yes | 2 | yes | generation: the expected policy was in the context, but the answer is poor |
+| 15 | On which weekday do partners receive payouts? | ZPOL-RP-09 | answered (0.6652 >= 0.25) | 1 | yes | 1 | yes | generation: the expected policy was in the context, but the answer is poor |
+| 16 | Do Gold members pay delivery fee on a 250 rupee order from a restaurant 3 km away? | ZPOL-PR-02 | answered (0.6832 >= 0.25) | 1 | yes | 3 | no |  |
+<!-- END generated:failure_table -->
+
+The poor answers by the stage they are traced to:
+
+<!-- BEGIN generated:failure_summary -->
+| Stage | What failed | Poor answers | Questions |
+|---|---|---|---|
+| guardrail | the threshold refused an in-scope question | 0 | none |
+| retrieval | the expected policy was not in the top 3 | 2 | 1, 5 |
+| generation | the expected policy was in the context, but the answer is poor | 8 | 2, 4, 6, 7, 10, 11, 14, 15 |
+| (not poor) | accuracy above 2 |  | 3, 8, 9, 12, 13, 16 |
+<!-- END generated:failure_summary -->
+
+**Analysis (draft, to rewrite in your own words).** By the judge, 10 of the 16 answers are poor, and the
+table shows where each one went wrong. The guardrail never fails: every golden question is well above
+0.25, the lowest being Q8 at 0.3084. Retrieval fails twice. For Q1 and Q5 the expected policy is ranked
+7th and 6th, so the model never saw it: Q1 explains the partners' payout policy to a customer whose
+roll never arrived, and Q5 talks about late-night address calls to a customer whose rider is not
+answering. These are cascading failures. Generation could not have succeeded, so the fix is a better
+retriever, not a better prompt. The other 8 poor answers had the right policy in their context and are
+traced to generation: the model had the answer in front of it and did not give it. For example, Q10
+answers with the identifier alone, and Q4 says "No, you do not get anything" although its policy gives a
+credit of INR 75. Generation is clearly the weakest stage: 8 of the 14 answers that had their policy in
+the context are poor.
+
+The table is only as good as its judge. Whether the right policy was retrieved is a fact of the ranking
+and does not depend on the judge, but whether an answer is poor does. Q15 ("Tuesday") is traced to
+generation although it is right, because the stub gives short answers a low accuracy (section 6.1).
+Q12 is not counted as poor although it says the opposite of its policy, because it shares 4 of the
+policy's 9 words. So the line between "generation" and "not poor" has errors in both directions; section
+6.3 measures how far the judge's accuracy is from a person's.
+
+### 6.3 The judge against a person
+
+Eight of the 16 answers, drawn by a random sample with seed 42, were graded on accuracy by the report's
+author, on the rubric's scale (`data/human_grades.json`). The grades were written down before the
+judge ran on any golden answer, so the judge's scores could not influence them, and the script checks
+that the answers it judges are exactly the answers that were graded. "Difference" is the judge's score
+minus the author's grade.
+
+<!-- BEGIN generated:human_vs_judge -->
+| # | Question | Answer | Author's grade | Judge's accuracy | Difference | Within 1 point |
+|---|---|---|---|---|---|---|
+| 1 | I never received the paneer roll I paid for, can I get compensated? | ZPOL-RP-09 states that orders completed in the previous week are paid out every Tuesday. Since you never received the paneer roll, you cannot get compensated under this policy. | 1 | 1 | 0 | yes |
+| 2 | How long until my cancelled order's money comes back? | 5 to 7 working days<br>5 to 7 working days | 5 | 2 | -3 | no |
+| 6 | UPI debited my bank but there is no order in the app | To resolve this issue, please follow these steps:<br><br>1. Check your bank account balance to ensure there is sufficient funds.<br>2. Verify that your order is not placed in the app.<br>3. If the issue persists, contact the customer service team for assistance. | 4 | 2 | -2 | no |
+| 9 | How can I change the mobile number linked to my profile? | To change the mobile number linked to your profile, you need to send an OTP (One-Time Password) to both the old and new numbers. | 5 | 3 | -2 | no |
+| 10 | The dal was spoiled, until when can I complain? | ZPOL-QL-01 | 1 | 1 | 0 | yes |
+| 12 | I have two coupon codes, can both be applied to one order? | Yes, both coupon codes can be applied to one order. | 1 | 3 | +2 | no |
+| 14 | Which form is used for ZF-330 disputes? | ZF-330 disputes are resolved using the ZPOL-RF-03 policy. | 1 | 2 | +1 | yes |
+| 15 | On which weekday do partners receive payouts? | Tuesday | 5 | 1 | -4 | no |
+<!-- END generated:human_vs_judge -->
+
+<!-- BEGIN generated:human_vs_judge_summary -->
+| Measure | Value | Answers |
+|---|---|---|
+| Mean absolute difference | 1.7500 |  |
+| Share within 1 point | 0.3750 | 3 of 8: 1, 10, 14 |
+| Mean grade: author | 2.8750 |  |
+| Mean grade: judge | 1.8750 |  |
+| Judge lower than the author | 4 | 2, 6, 9, 15 |
+| Judge higher than the author | 2 | 12, 14 |
+| Same poor or not-poor call as section 6.2 (accuracy 2 or less) | 4 of 8 | differ on 2, 6, 12, 15 |
+<!-- END generated:human_vs_judge_summary -->
+
+**Analysis (draft, to rewrite in your own words).** The judge and the author agree poorly: the mean
+absolute difference is 1.75 points on a 5-point scale, and only 3 of the 8 scores are within one point.
+The three that agree (Q1, Q10 and Q14) are wrong answers that share few words with their policy, the one
+case that word overlap handles well. Everywhere else the stub's weaknesses from section 6.1 show. It is
+harsher on answers the author rated 5 when they are short or worded differently: Q15 "Tuesday" (5
+against 1), Q2 "5 to 7 working days" (5 against 2), and Q9, which says "send an OTP to both the old and
+new numbers" in other words than its policy (5 against 3). It is kinder to a wrong answer that copies the
+policy's words: Q12 (1 against 3). On average it grades a full point lower than the author (1.875
+against 2.875).
+
+This matters for section 6.2: the judge and the author make the same poor or not-poor call on only 4 of
+the 8 answers. So the answers traced to generation cannot be trusted one by one; the retrieval column
+can, because it does not depend on the judge. Eight answers are a small sample, but the gaps are large
+and they follow the stub's rules, not chance. A reliable judge would need a stronger language model than
+the 0.5-billion-parameter one used here, or a person grading every answer.

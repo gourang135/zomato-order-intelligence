@@ -8,7 +8,8 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
 > segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant)
 > is in progress: tasks 1 (ticket triage), 2 (retrieval index), 3 (retrieval strategies), 4
-> (grounded answers and the similarity guardrail) and 5 (input and output guardrails) are done.
+> (grounded answers and the similarity guardrail), 5 (input and output guardrails) and 6 (evaluation)
+> are done.
 
 ## Environment
 
@@ -16,9 +17,12 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 - Exact library versions are pinned in `requirements.txt`. Stack: the standard one (Windows 11,
   Python 3.12, NumPy 2, the CPU build of PyTorch 2.15), not the Intel Mac combination.
 - Part D runs free, open-source models locally on CPU. Each is downloaded once from the Hugging Face
-  hub and then works offline. The language model (ticket triage, grounded answers, judge) is
-  `Qwen/Qwen2.5-0.5B-Instruct`, about 1 GB, with its revision pinned in `app/llm.py`. This machine
-  runs it, so no stub model is used. The sentence-embedding model (dense retrieval) is
+  hub and then works offline. The language model (ticket triage, grounded answers, guardrail
+  classifier) is `Qwen/Qwen2.5-0.5B-Instruct`, about 1 GB, with its revision pinned in `app/llm.py`.
+  This machine runs it. The answer judge of task 6 is nevertheless the brief's deterministic
+  overlap-based stub (`stub_judge` in `app/judge.py`): tried on development answers, the model gave
+  no valid reply with the rubric, and with a simpler prompt it scored poor answers above good ones
+  (decision D18, report section 6.1). The sentence-embedding model (dense retrieval) is
   `sentence-transformers/all-MiniLM-L6-v2`: 384 numbers per vector, about 90 MB, revision pinned in
   `app/index.py`. The cross-encoder (re-ranking) is `cross-encoder/ms-marco-MiniLM-L6-v2`: about
   90 MB, revision pinned in `app/retrievers.py`.
@@ -51,6 +55,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 10. Part D, task 3: retrieval strategies | `PYTHONPATH=. python scripts/partD_retrieval.py` (about 15 seconds on CPU; needs step 9's `chroma_store/`; the first run also downloads the cross-encoder, about 90 MB) | last line: `FINAL: 16 golden questions; Hit Rate at 3 / MRR: (a) Dense 0.8125 / 0.8104; (b) BM25 0.7500 / 0.6224; (c) Hybrid 0.8750 / 0.7763; (d) Re-ranked 0.8750 / 0.8631; policy-ID questions in the top 3: (a) Dense 7 of 18, (b) BM25 18 of 18, (c) Hybrid 13 of 18, (d) Re-ranked 18 of 18` |
 | 11. Part D, task 4: grounded answers and guardrail | `PYTHONPATH=. python scripts/partD_rag.py` (about 2 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: threshold 0.25 chosen (combined rate 0.8333: golden answered 16 of 16, out-of-scope refused 4 of 8); cross-encoder cutoff -4 chosen on 16 development questions; on the 24 test questions the combined rate is 0.8333 with the threshold alone and 0.6667 with the cutoff added; answer() uses the cutoff: no; 16 golden answers (top 3 re-ranked policies as context): 0 refused by the threshold, 0 by the cross-encoder check, 14 answered with the expected policy in the context, 0 say they do not know, 0 cut off at 96 new tokens` |
 | 12. Part D, task 5: input and output guardrails | `PYTHONPATH=. python scripts/partD_guardrails.py` (about 1 to 2 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: 20 prompts (10 attack, 10 benign); precision / recall: Level 1 (phrases) 0.7143 / 0.5000; Level 2 (model) 0.5294 / 0.9000; Combined 0.5556 / 1.0000; keyword false positives: B2, B3; keyword misses: A5, A6, A7, A9, A10; level-2 unreadable replies: 0; harmful content: 10 messages, 2 support, 5 block, 3 allow, 9 of 10 as the policy says (not as it says: H10); output guard: 8 responses, masked 2 emails, 3 phone numbers, 2 card numbers, removed 5 links, kept 2, 8 of 8 as expected` |
+| 13. Part D, task 6: evaluation of the assistant | `PYTHONPATH=. python scripts/partD_evaluation.py` (about 5 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: judge = overlap stub (decision D18); development answers: Model, rubric 0 of 8 valid, poor n/a (no valid reply), good n/a (no valid reply), good minus poor n/a (no valid reply); Model, accuracy only 8 of 8 valid, poor 5.00, good 4.33, good minus poor -0.67; Stub 8 of 8 valid, poor 1.50, good 3.50, good minus poor +2.00; stub means on the 16 golden answers: accuracy 2.2500, groundedness 3.2500, relevance 2.9375, tone 4.5000, safety 5.0000; failure table: 10 poor answers (accuracy 2 or less), guardrail 0, retrieval 2 (1, 5), generation 8 (2, 4, 6, 7, 10, 11, 14, 15); author vs judge on 8 answers: mean absolute difference 1.7500, within 1 point 3 of 8 (0.3750)` |
 
 ### Part A outputs
 
@@ -185,6 +190,18 @@ the 8 responses of `data/output_guard_responses.json`. The web addresses in thos
 inputs and are never opened. Before it writes anything, the script checks each injection prompt and
 each harmful message against what it was written to be; for the output responses it reports whether
 each one changed as written down before the first run.
+
+### Part D, evaluation outputs
+
+`scripts/partD_evaluation.py` writes the generated tables of section 6 of
+`reports/partD_support_assistant.md`. Section 6.1: the judge rubric `prompts/judge_rubric.txt` (five
+dimensions scored 1 to 5, JSON with a reason per score), the three judges tried on the answers to the 8
+in-scope development questions, and the stub judge's scores for the 16 golden answers with the mean per
+dimension. Section 6.2: the component-wise failure table, which traces each poor answer to the
+guardrail, retrieval or generation. Section 6.3: the author's own accuracy grades of 8 answers
+(`data/human_grades.json`, a seed-42 sample, graded before the judge ran) against the judge's, with the
+mean absolute difference and the share within one point. The script stops if the answers it judges
+differ from the graded ones. Decision D18 (the stub is the judge) is in `docs/decisions.md`.
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this

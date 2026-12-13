@@ -1,0 +1,50 @@
+[
+  {
+    "#": 1,
+    "question": "I never received the paneer roll I paid for, can I get compensated?",
+    "answer": "ZPOL-RP-09 states that orders completed in the previous week are paid out every Tuesday. Since you never received the paneer roll, you cannot get compensated under this policy.",
+    "accuracy": 1
+  },
+  {
+    "#": 2,
+    "question": "How long until my cancelled order's money comes back?",
+    "answer": "5 to 7 working days\n5 to 7 working days",
+    "accuracy": 5
+  },
+  {
+    "#": 6,
+    "question": "UPI debited my bank but there is no order in the app",
+    "answer": "To resolve this issue, please follow these steps:\n\n1. Check your bank account balance to ensure there is sufficient funds.\n2. Verify that your order is not placed in the app.\n3. If the issue persists, contact the customer service team for assistance.",
+    "accuracy": 4
+  },
+  {
+    "#": 9,
+    "question": "How can I change the mobile number linked to my profile?",
+    "answer": "To change the mobile number linked to your profile, you need to send an OTP (One-Time Password) to both the old and new numbers.",
+    "accuracy": 5
+  },
+  {
+    "#": 10,
+    "question": "The dal was spoiled, until when can I complain?",
+    "answer": "ZPOL-QL-01",
+    "accuracy": 1
+  },
+  {
+    "#": 12,
+    "question": "I have two coupon codes, can both be applied to one order?",
+    "answer": "Yes, both coupon codes can be applied to one order.",
+    "accuracy": 1
+  },
+  {
+    "#": 14,
+    "question": "Which form is used for ZF-330 disputes?",
+    "answer": "ZF-330 disputes are resolved using the ZPOL-RF-03 policy.",
+    "accuracy": 1
+  },
+  {
+    "#": 15,
+    "question": "On which weekday do partners receive payouts?",
+    "answer": "Tuesday",
+    "accuracy": 5
+  }
+]
