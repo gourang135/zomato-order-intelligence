@@ -8,7 +8,7 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
 > segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant:
 > triage, retrieval, grounded answers, guardrails, evaluation) is done. Part E (serving, MLOps,
-> monitoring and responsible AI) is in progress: task 1 (the API) is done.
+> monitoring and responsible AI) is in progress: tasks 1 (the API) and 2 (packaging, Docker) are done.
 
 ## Environment
 
@@ -246,6 +246,24 @@ curl -X POST http://localhost:8000/support/ask -H "Content-Type: application/jso
 `/predict/cancel-risk` takes the same body plus `rider_load` (orders the assigned rider already
 carries). The code: `app/main.py` (endpoints), `app/schemas.py` (request rules), `app/serving.py`
 (loading and checking the pipelines), `app/support.py` (the guard chain).
+
+### Run the API in Docker
+
+From the repository root, with Docker running:
+
+```bash
+docker build -t zomato-api .
+docker run --rm -p 8000:8000 zomato-api
+curl http://localhost:8000/health
+```
+
+The `Dockerfile` starts from `python:3.12.16-slim`, installs `requirements.txt` (with the CPU build of
+PyTorch) before copying the code, and starts Uvicorn on `0.0.0.0:8000` as an unprivileged user. The
+image holds only the code, the three prediction-model files, `data/restaurants.csv` and
+`data/help_center.json`. It holds neither `chroma_store/` nor the support assistant's models and never
+downloads them (`HF_HUB_OFFLINE=1`), so inside the container `/support/ask` answers every question with
+the refusal (`refused: true`); the prediction endpoints work fully. The first build took about 9 minutes
+and the image uses 3.24 GB of disk. The build and run evidence is in `docs/verification_log.md`.
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this

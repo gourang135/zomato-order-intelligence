@@ -18,8 +18,11 @@ chroma_store/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# --- Virtual environments and secrets ---
 .venv/
 venv/
+env/
 .env
 
 # --- Editor settings ---

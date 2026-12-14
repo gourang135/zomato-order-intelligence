@@ -1,0 +1,37 @@
+# Files never sent to the Docker build. The Dockerfile copies only what the API needs; this list
+# also keeps the build context small, and keeps secrets, local state and customer data out of any
+# image, even if a later Dockerfile line copies a whole folder.
+
+# Version control and editor settings
+.git/
+.vscode/
+.idea/
+
+# Secrets
+.env
+
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Local state, rebuilt or written at run time (both also gitignored)
+chroma_store/
+logs/
+
+# Generated data: only the two files the API reads may enter the build
+data/*
+!data/restaurants.csv
+!data/help_center.json
+
+# Not needed to serve: documentation, reports, experiment logs, scripts, checks, notebooks
+docs/
+reports/
+experiments/
+scripts/
+tests/
+*.ipynb
+.ipynb_checkpoints/

@@ -1,6 +1,11 @@
 # Stack: Python 3.12.16 on Windows 11 (CPU only). Exact versions used for every reported result.
 # Libraries are added here as each Part starts using them.
 
+# PyTorch's CPU index, searched as well as PyPI. The pinned torch then installs as the CPU build
+# (2.15.0+cpu, the build used for every result) on every system, including Linux in the Docker
+# image, where PyPI's torch would bring the multi-gigabyte CUDA libraries.
+--extra-index-url https://download.pytorch.org/whl/cpu
+
 # Part A (and the data generator, which needs only numpy and pandas)
 numpy==2.5.5
 pandas==3.1.2
@@ -23,7 +28,8 @@ langchain-text-splitters==1.2.0
 tokenizers==0.23.3
 huggingface_hub==2.7.0
 
-# Part E (the API; TestClient needs httpx2 for Starlette 1.x, and httpx is kept as well)
+# Part E (the API; uvicorn runs it; TestClient in tests/api_checks.py needs httpx2 for
+# Starlette 1.x, and httpx is kept as well)
 fastapi==0.168.0
 starlette==1.10.0
 pydantic==2.14.4
