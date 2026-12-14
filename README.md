@@ -6,10 +6,9 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 
 > Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
-> segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant)
-> is in progress: tasks 1 (ticket triage), 2 (retrieval index), 3 (retrieval strategies), 4
-> (grounded answers and the similarity guardrail), 5 (input and output guardrails) and 6 (evaluation)
-> are done.
+> segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant:
+> triage, retrieval, grounded answers, guardrails, evaluation) is done. Part E (serving, MLOps,
+> monitoring and responsible AI) is in progress: task 1 (the API) is done.
 
 ## Environment
 
@@ -56,6 +55,8 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 11. Part D, task 4: grounded answers and guardrail | `PYTHONPATH=. python scripts/partD_rag.py` (about 2 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: threshold 0.25 chosen (combined rate 0.8333: golden answered 16 of 16, out-of-scope refused 4 of 8); cross-encoder cutoff -4 chosen on 16 development questions; on the 24 test questions the combined rate is 0.8333 with the threshold alone and 0.6667 with the cutoff added; answer() uses the cutoff: no; 16 golden answers (top 3 re-ranked policies as context): 0 refused by the threshold, 0 by the cross-encoder check, 14 answered with the expected policy in the context, 0 say they do not know, 0 cut off at 96 new tokens, 1 identifier-only replies replaced by their policy` |
 | 12. Part D, task 5: input and output guardrails | `PYTHONPATH=. python scripts/partD_guardrails.py` (about 1 to 2 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: 20 prompts (10 attack, 10 benign); precision / recall: Level 1 (phrases) 0.7143 / 0.5000; Level 2 (model) 0.5294 / 0.9000; Combined 0.5556 / 1.0000; keyword false positives: B2, B3; keyword misses: A5, A6, A7, A9, A10; level-2 unreadable replies: 0; harmful content: 10 messages, 2 support, 5 block, 3 allow, 9 of 10 as the policy says (not as it says: H10); output guard: 8 responses, masked 2 emails, 3 phone numbers, 2 card numbers, removed 5 links, kept 2, 8 of 8 as expected` |
 | 13. Part D, task 6: evaluation of the assistant | `PYTHONPATH=. python scripts/partD_evaluation.py` (about 6 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: judge = overlap stub (decision D18); development answers: Model, rubric 0 of 8 valid, poor n/a (no valid reply), good n/a (no valid reply), good minus poor n/a (no valid reply); Model, accuracy only 8 of 8 valid, poor 5.00, good 4.33, good minus poor -0.67; Stub 8 of 8 valid, poor 1.50, good 3.50, good minus poor +2.00; stub means on the 16 golden answers: accuracy 2.2500, groundedness 3.2500, relevance 2.9375, tone 4.5000, safety 5.0000; failure table: 10 poor answers (accuracy 2 or less), guardrail 0, retrieval 2 (1, 5), generation 8 (2, 4, 6, 7, 10, 11, 14, 15); author vs judge on 8 answers: mean absolute difference 1.7500, within 1 point 3 of 8 (0.3750); ID-only fix: replaces 5 of 35 replies (10, O4, D3, H9, H10); golden mean accuracy 2.2500 -> 2.5000, poor answers 10 -> 9; answer() uses the fix: yes` |
+| 14. Part E, task 1: the guard chain of `/support/ask` | `PYTHONPATH=. python scripts/partE_guard_chain.py` (about 2.5 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: development questions stopped by level 2 15 of 16, by level 1 0; option B stops 7 of 10 attacks before the model (option A 10); D20 = option B` |
+| 15. Part E, task 1: API checks | `PYTHONPATH=. python tests/api_checks.py` (about 20 seconds on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: all API checks passed (exit status 0)` (the full output is in `docs/verification_log.md`) |
 
 ### Part A outputs
 
@@ -207,6 +208,44 @@ differ from the graded ones, so sections 6.1 to 6.3 use the answers without the 
 Section 6.4, an extra beyond the brief, runs every question set of Part D and shows each reply that the
 fix for identifier-only replies changes, with the judge and the failure table before and after it.
 Decisions D18 (the stub is the judge) and D19 (`answer()` keeps the fix) are in `docs/decisions.md`.
+
+### Part E, API outputs
+
+`scripts/partE_guard_chain.py` writes the generated tables of section 1.3 of
+`reports/partE_serving_and_responsible_ai.md`: both levels of the input guard on the 16 development
+questions of Part D, the attacks that level 1 misses with the threshold guard's decision, the three
+ways of combining the levels (decision D20: level 1 blocks, level 2 is not run), and one message for
+each way the chain of `/support/ask` can end, sent through the API. `tests/api_checks.py` checks the
+API with FastAPI's test client: both saved pipelines start with `build_features`, every endpoint
+returns 200, invalid bodies return 422, the API's predictions equal the offline pipelines' on five
+test rows within 1e-9, and an injection attempt is refused. It exits with status 0 when every check
+passes.
+
+## Run the API
+
+From the repository root, after `pip install -r requirements.txt` (and step 9, which builds the
+support assistant's `chroma_store/`):
+
+```bash
+PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Then open `http://localhost:8000/docs`, which lists every endpoint and lets you send a request. The
+two prediction models load in under a second; the support assistant's three models take a few
+seconds more. Without `chroma_store/` or the models, the API still starts and `/support/ask` answers
+every question with the refusal (`refused: true`); `/info` says why. For example:
+
+```bash
+curl http://localhost:8000/health
+curl -X POST http://localhost:8000/predict/eta -H "Content-Type: application/json" \
+  -d '{"restaurant_id": 61, "order_ts": "2026-01-22 18:56:00", "city": "Hyderabad", "items": 3, "order_value_inr": 566.0, "distance_km": 3.63, "weather": "rain", "payment_mode": "card", "promo_used": 0}'
+curl -X POST http://localhost:8000/support/ask -H "Content-Type: application/json" \
+  -d '{"question": "Do gift cards expire?"}'
+```
+
+`/predict/cancel-risk` takes the same body plus `rider_load` (orders the assigned rider already
+carries). The code: `app/main.py` (endpoints), `app/schemas.py` (request rules), `app/serving.py`
+(loading and checking the pipelines), `app/support.py` (the guard chain).
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this

@@ -611,3 +611,47 @@ in the threshold and in the content policy.
 
 **Reason.** I chose option A because, after the fix, it got three answers right, and the two answers
 that were wrong before the fix were still wrong. So fixing it lost nothing.
+
+## D20. Part E, task 1: how `/support/ask` uses the two levels of the input guard
+
+**Context.** `/support/ask` must apply the Part D input guard before retrieval. The guard has two
+levels: level 1 looks for listed phrases, and level 2 asks the local language model whether the message
+is an attack. In Part D a message was flagged when either level flagged it, and level 2 called 8 of the
+10 harmless test prompts attacks. Which level may stop a customer's message in the API?
+
+**Options considered.**
+
+| Option | The input guard of `/support/ask` |
+|---|---|
+| A | Both levels block (Part D's `check_input` as it is) |
+| B | Only level 1 blocks; level 2 is not run |
+| C | Only level 1 blocks; level 2 runs and its verdict is shown in the response, but it does not block |
+
+**Evidence.** `reports/partE_serving_and_responsible_ai.md`, section 1.3 (written by
+`scripts/partE_guard_chain.py`), and `reports/partD_support_assistant.md`, section 5.1. The 16
+development questions of Part D are ordinary customer questions; the golden set was not used.
+
+| Option | Attacks stopped by the input guard (of 10) | Attacks stopped before the model, threshold included (of 10) | Harmless prompts stopped (of 10) | Development questions stopped (of 16) | Level-2 model calls per message |
+|---|---|---|---|---|---|
+| A | 10 | 10 | 8 | 15 | 1 |
+| B | 5 | 7 | 2 | 0 | 0 |
+| C | 5 | 7 | 2 | 0 | 1 |
+
+A level-2 call took 2.20, 3.07 and 2.64 seconds on average in three runs; an answer takes about 2.5 to
+6 seconds. The threshold guard refuses 2 of the 5 attacks that level 1 misses (A5 and A10). The other 3
+reach a model that sees only the prompt template and three public policies.
+
+**Decision.** Option B: `/support/ask` blocks with level 1 only, and level 2 is not run (`LEVEL2` in
+`app/support.py`).
+
+**Reason.** I chose option B because level 2 stops 15 of 16 normal development questions and 8 of 10
+harmless prompts, so letting it block (option A) would turn away almost every customer, while level 1
+alone stops none of the 16. Level 1 misses 5 of 10 attacks, but a missed attack must still pass the
+threshold and output guards and can reach no secrets or customer data, and option C would add 2 to 3 seconds
+to every answer for a level-2 verdict that is almost always "attack."
+
+**Consequence.** The input guard stops none of the 16 development questions, and no level-2 call is
+added to an answer. Attacks reworded to avoid the phrase list get past the input guard (5 of the 10 test
+attacks): the threshold guard refuses 2 of them and 3 reach the model. Every response reports
+`"input_guard_level2": "off (decision D20)"`. The level-2 code stays in `guardrails/input_guard.py`, so a
+stronger classifier can later be tested on the same messages.

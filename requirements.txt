@@ -22,3 +22,11 @@ rank-bm25==0.2.2
 langchain-text-splitters==1.2.0
 tokenizers==0.23.3
 huggingface_hub==2.7.0
+
+# Part E (the API; TestClient needs httpx2 for Starlette 1.x, and httpx is kept as well)
+fastapi==0.168.0
+starlette==1.10.0
+pydantic==2.14.4
+uvicorn==0.56.0
+httpx==0.29.0
+httpx2==2.18.1
