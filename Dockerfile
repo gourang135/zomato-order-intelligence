@@ -32,11 +32,13 @@ RUN pip install -r requirements.txt
 COPY src/ src/
 COPY app/ app/
 COPY guardrails/ guardrails/
+COPY mlops/ mlops/
 COPY prompts/ prompts/
-COPY models/eta_pipeline.joblib models/cancel_pipeline.joblib models/cancel_threshold.json models/
+COPY models/eta_pipeline.joblib models/cancel_pipeline.joblib models/cancel_threshold.json \
+     models/eta_confidence.json models/
 COPY data/restaurants.csv data/help_center.json data/
 
-# 3. Run as an unprivileged user. It owns only logs/, where the prediction log will be written.
+# 3. Run as an unprivileged user. It owns only logs/, where the prediction log is written.
 RUN useradd --create-home appuser && mkdir logs && chown appuser logs
 USER appuser
 

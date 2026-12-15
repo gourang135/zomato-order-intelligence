@@ -18,7 +18,11 @@ assistant unavailable (every question refused) if any of them is missing.
 Every prediction runs the saved pipeline as a whole, so its first step, build_features, builds the
 features exactly as in training (see app/serving.py). Request bodies are validated by the Pydantic
 models of app/schemas.py: a body that breaks a rule gets status 422 before any model runs.
+
+Every request to a prediction endpoint is timed, counted and written as one JSON line to
+logs/predictions.jsonl, never with its body (monitor_predictions below and mlops/monitoring.py).
 """
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -26,6 +30,7 @@ from fastapi import FastAPI, Request
 from app import rag, serving, support
 from app.schemas import (CancelRiskRequest, CancelRiskResponse, EtaRequest, EtaResponse, SupportRequest,
                          SupportResponse)
+from mlops import monitoring
 from src import cancel_models, eta_models
 
 ENDPOINTS = ["GET /", "GET /health", "GET /info", "POST /predict/eta", "POST /predict/cancel-risk",
@@ -39,6 +44,7 @@ async def lifespan(app: FastAPI):
     """Start-up: load and check the models once. Everything before yield runs before the first request."""
     app.state.models = serving.load_models()
     app.state.support = support.load()
+    app.state.monitor = monitoring.PredictionMonitor()
     yield
 
 
@@ -47,6 +53,31 @@ app = FastAPI(title="Zomato Order Intelligence API", version="1.0.0", lifespan=l
 
 def models(request: Request) -> serving.Models:
     return request.app.state.models
+
+
+@app.middleware("http")
+async def monitor_predictions(request: Request, call_next):
+    """Time every request to a prediction endpoint, count it and write its log line.
+
+    The endpoint leaves its prediction and confidence in request.state.outcome. An invalid body (422)
+    never reaches the endpoint and an exception leaves none, so both are recorded without one. The
+    request body is never read here.
+    """
+    if request.method != "POST" or not request.url.path.startswith("/predict/"):
+        return await call_next(request)
+    start = time.perf_counter()
+    status = 500  # what the client gets if the endpoint raises
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        served = {"/predict/eta": models(request).eta,
+                  "/predict/cancel-risk": models(request).cancel}.get(request.url.path)
+        if served:
+            prediction, confidence = getattr(request.state, "outcome", (None, None))
+            request.app.state.monitor.record(request.url.path, served.version, status,
+                                             1000 * (time.perf_counter() - start), prediction, confidence)
 
 
 def describe(served: serving.ServedModel) -> dict:
@@ -85,16 +116,19 @@ def info(request: Request) -> dict:
 
 @app.post("/predict/eta", response_model=EtaResponse)
 def predict_eta(order: EtaRequest, request: Request) -> EtaResponse:
-    served = models(request).eta
-    eta = served.pipeline.predict(eta_models.model_input(order.to_frame()))[0]
-    return EtaResponse(eta_minutes=float(eta), model_version=served.version)
+    m = models(request)
+    eta = float(m.eta.pipeline.predict(eta_models.model_input(order.to_frame()))[0])
+    request.state.outcome = (eta, m.eta_confidence(order.distance_km))
+    return EtaResponse(eta_minutes=eta, model_version=m.eta.version)
 
 
 @app.post("/predict/cancel-risk", response_model=CancelRiskResponse)
 def predict_cancel_risk(order: CancelRiskRequest, request: Request) -> CancelRiskResponse:
     m = models(request)
     probability = float(m.cancel.pipeline.predict_proba(cancel_models.model_input(order.to_frame()))[0, 1])
-    return CancelRiskResponse(cancel_probability=probability, flag=probability >= m.threshold,
+    flag = probability >= m.threshold
+    request.state.outcome = (int(flag), m.flag_confidence(probability))
+    return CancelRiskResponse(cancel_probability=probability, flag=flag,
                               threshold=m.threshold, model_version=m.cancel.version)
 
 

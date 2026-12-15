@@ -1,7 +1,7 @@
 """Loading the saved models for the API (Part E, task 1): once, at start-up, with checks.
 
-load_models() reads the two pipelines and the cancellation threshold from models/. Before the API
-accepts a single request, it checks for each pipeline that:
+load_models() reads the two pipelines, the cancellation threshold and the ETA confidence shares from
+models/. Before the API accepts a single request, it checks for each pipeline that:
 1. its first step is build_features, the function used in training, carrying the training-set
    restaurant counts. The API calls the whole pipeline, so the features are built by the same code
    with the same counts as offline: no training-serving skew;
@@ -9,6 +9,7 @@ accepts a single request, it checks for each pipeline that:
    step as feature_names_in_), and Part B's model_input() selects exactly those columns;
 3. the cities, weathers and payment modes a request may carry (app/schemas.py) are exactly the
    categories the pipeline's encoder learned.
+It also checks that the confidence shares (decision D21) were measured for the ETA model it loaded.
 If any check fails, load_models() raises and the API does not start.
 
 A model's version is the file name plus the first 12 hex digits of the SHA-256 hash of the file. The
@@ -31,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ETA_FILE = "models/eta_pipeline.joblib"
 CANCEL_FILE = "models/cancel_pipeline.joblib"
 THRESHOLD_FILE = "models/cancel_threshold.json"
+ETA_CONFIDENCE_FILE = "models/eta_confidence.json"  # written by scripts/partE_confidence.py
 
 # The request fields restricted to a fixed list of values (Literal in app/schemas.py); each list must
 # equal the categories the encoder learned for that column.
@@ -74,6 +76,18 @@ class Models:
     cancel: ServedModel
     threshold: float
     threshold_rule: str
+    eta_confidence_by_band: dict[str, float]
+
+    def eta_confidence(self, distance_km: float) -> float:
+        """How likely an ETA is to be at most 10 minutes off: the share of training orders in the
+        same distance band whose ETA was (decision D21)."""
+        band = pd.cut([distance_km], bins=features.DISTANCE_BAND_EDGES,
+                      labels=features.DISTANCE_BAND_LABELS, right=False)[0]
+        return self.eta_confidence_by_band[band]
+
+    def flag_confidence(self, probability: float) -> float:
+        """How likely the flag is to be right: p for a flagged order, 1 - p for one not flagged."""
+        return probability if probability >= self.threshold else 1 - probability
 
 
 def file_version(path: Path) -> str:
@@ -113,11 +127,26 @@ def check_model(served: ServedModel, request_model, model_input) -> None:
                                f"the model learned {sorted(learned[column])}")
 
 
+def load_threshold() -> dict:
+    return json.loads((ROOT / THRESHOLD_FILE).read_text(encoding="utf-8"))
+
+
+def load_eta_confidence(eta: ServedModel) -> dict[str, float]:
+    """The share of each distance band; raises RuntimeError if it was measured for another model."""
+    saved = json.loads((ROOT / ETA_CONFIDENCE_FILE).read_text(encoding="utf-8"))
+    shares = saved["share_by_distance_band"]
+    if saved["eta_model"] != eta.version or list(shares) != features.DISTANCE_BAND_LABELS:
+        raise RuntimeError(f"{ETA_CONFIDENCE_FILE} was measured for {saved['eta_model']}, the loaded model "
+                           f"is {eta.version}: run scripts/partE_confidence.py")
+    return shares
+
+
 def load_models() -> Models:
     """Load both pipelines and the threshold once, and check them (see the module docstring)."""
     eta = load_model(ETA_FILE, target=features.TARGET)
     cancel = load_model(CANCEL_FILE, target=cancel_models.TARGET)
     check_model(eta, EtaRequest, eta_models.model_input)
     check_model(cancel, CancelRiskRequest, cancel_models.model_input)
-    saved = json.loads((ROOT / THRESHOLD_FILE).read_text(encoding="utf-8"))
-    return Models(eta=eta, cancel=cancel, threshold=float(saved["threshold"]), threshold_rule=saved["rule"])
+    saved = load_threshold()
+    return Models(eta=eta, cancel=cancel, threshold=float(saved["threshold"]), threshold_rule=saved["rule"],
+                  eta_confidence_by_band=load_eta_confidence(eta))

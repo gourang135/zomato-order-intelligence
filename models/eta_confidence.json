@@ -1,0 +1,12 @@
+{
+  "eta_model": "eta_pipeline@4592113fcc25",
+  "meaning": "share of training orders in the distance band whose ETA was at most 10 minutes off",
+  "measured_on": "out-of-fold predictions of the complete training orders",
+  "tolerance_minutes": 10,
+  "share_by_distance_band": {
+    "under 2 km": 0.9528,
+    "2-5 km": 0.9311,
+    "5-10 km": 0.8999,
+    "10 km and over": 0.8411
+  }
+}

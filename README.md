@@ -8,8 +8,8 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
 > segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant:
 > triage, retrieval, grounded answers, guardrails, evaluation) is done. Part E (serving, MLOps,
-> monitoring and responsible AI) is in progress: tasks 1 (the API), 2 (packaging, Docker) and 3
-> (release gates) are done.
+> monitoring and responsible AI) is in progress: tasks 1 (the API), 2 (packaging, Docker),
+> 3 (release gates) and 4 (logging and metrics) are done.
 
 ## Environment
 
@@ -59,6 +59,8 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 14. Part E, task 1: the guard chain of `/support/ask` | `PYTHONPATH=. python scripts/partE_guard_chain.py` (about 2.5 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: development questions stopped by level 2 15 of 16, by level 1 0; option B stops 7 of 10 attacks before the model (option A 10); D20 = option B` |
 | 15. Part E, task 1: API checks | `PYTHONPATH=. python tests/api_checks.py` (about 20 seconds on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: all API checks passed (exit status 0)` (the full output is in `docs/verification_log.md`) |
 | 16. Part E, task 3: release gates | `PYTHONPATH=. python mlops/pipeline_gates.py --write-report` (a few seconds on CPU) | last line: `FINAL: all 3 gates passed, release allowed (exit status 0)` |
+| 17. Part E, task 4: confidence values | `PYTHONPATH=. python scripts/partE_confidence.py` (a few seconds on CPU) | last line: `FINAL: ETA within 10 min for 92.4% of 8,993 complete training orders (out of fold); by distance: under 2 km 95.3%, 2-5 km 93.1%, 5-10 km 90.0%, 10 km and over 84.1%` |
+| 18. Part E, task 4: logging and metrics | `PYTHONPATH=. python scripts/partE_monitoring.py` (about 15 seconds on CPU) | last line: `FINAL: 200 predictions, 3 errors, flagged share 0.11; every log line has exactly the 7 fields` (the latencies above it change from run to run) |
 
 ### Part A outputs
 
@@ -232,6 +234,19 @@ prints every check with the value it measured, and exits with status 1 if any ch
 `--constant-column items`, which makes one training column constant in memory. A passing and a failing
 run are in `docs/verification_log.md`.
 
+### Part E, logging and metrics outputs
+
+`scripts/partE_confidence.py` writes the tables of section 4.1 of
+`reports/partE_serving_and_responsible_ai.md` and `models/eta_confidence.json`: how likely an ETA is to be at
+most 10 minutes off, by distance band (decision D21). Run it again after every retraining of the ETA
+model; the API does not start with shares measured for another model version.
+
+`scripts/partE_monitoring.py` sends 200 prediction requests and 3 invalid ones through the API and prints
+the metrics of `mlops/monitoring.py`: the counters (predictions, errors), the gauge (share of the last 100
+cancel-risk predictions that were flagged) and the latency percentiles. Every request to a prediction
+endpoint appends one JSON line to `logs/predictions.jsonl` (gitignored), never with its body. Sample lines
+and the latency table are in `docs/verification_log.md`.
+
 ## Run the API
 
 From the repository root, after `pip install -r requirements.txt` (and step 9, which builds the
@@ -270,7 +285,7 @@ curl http://localhost:8000/health
 
 The `Dockerfile` starts from `python:3.12.16-slim`, installs `requirements.txt` (with the CPU build of
 PyTorch) before copying the code, and starts Uvicorn on `0.0.0.0:8000` as an unprivileged user. The
-image holds only the code, the three prediction-model files, `data/restaurants.csv` and
+image holds only the code, the prediction-model files, `data/restaurants.csv` and
 `data/help_center.json`. It holds neither `chroma_store/` nor the support assistant's models and never
 downloads them (`HF_HUB_OFFLINE=1`), so inside the container `/support/ask` answers every question with
 the refusal (`refused: true`); the prediction endpoints work fully. The first build took about 9 minutes

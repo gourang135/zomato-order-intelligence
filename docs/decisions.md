@@ -655,3 +655,43 @@ added to an answer. Attacks reworded to avoid the phrase list get past the input
 attacks): the threshold guard refuses 2 of them and 3 reach the model. Every response reports
 `"input_guard_level2": "off (decision D20)"`. The level-2 code stays in `guardrails/input_guard.py`, so a
 stronger classifier can later be tested on the same messages.
+
+## D21. Part E, task 4: the confidence value of an ETA in the prediction log
+
+**Context.** Every line of the prediction log must carry a confidence value. The cancellation model
+returns a probability, but the ETA model is a linear regression and returns only minutes. What should the
+log state as the confidence of an ETA?
+
+**Options considered.** An ETA counts as right when it is at most 10 minutes off.
+
+| Option | Confidence of an ETA |
+|---|---|
+| A | The share of all training orders whose ETA was right: one value for every order |
+| B | The same share, for the training orders in the same distance band |
+| C | The margin in minutes that 90 percent of the orders in the band stay within |
+
+**Evidence.** `reports/partE_serving_and_responsible_ai.md`, section 4.1 (written by
+`scripts/partE_confidence.py`): out-of-fold predictions of the 8,993 complete training orders; the test
+set was not used. The share that is right hardly changes with weather, hour or city (92.0% to 92.9%), but
+it falls with distance:
+
+| Distance | Orders | Really right | A states | B states | C states |
+|---|---|---|---|---|---|
+| under 2 km | 2,032 | 95.3% | 92.4% | 95.3% | +/- 8.3 min |
+| 2-5 km | 4,148 | 93.1% | 92.4% | 93.1% | +/- 8.9 min |
+| 5-10 km | 2,448 | 90.0% | 92.4% | 90.0% | +/- 10.0 min |
+| 10 km and over | 365 | 84.1% | 92.4% | 84.1% | +/- 11.3 min |
+
+**Decision.** Option B: the share of the order's distance band, stored in `models/eta_confidence.json`.
+
+**Reason.** I chose option B: each ETA's confidence is the share of past orders in the same distance band
+that were at most 10 minutes off. On trips of 10 km and over, only 84.1% were right, but option A would
+state 92.4% for every order, so it is 8 points too sure on long trips. I did not choose C because it gives
+minutes, while the cancellation confidence is a probability, so the same log field would mean two
+different things. The cost is four numbers to store and to measure again after each retraining.
+
+**Consequence.** `confidence` means the same in every log line: how likely the prediction is to be right.
+For a cancellation flag it is p when the order is flagged and 1 - p when it is not. The file names the ETA
+model version it was measured for, and the API does not start with shares measured for another version,
+so a retraining must be followed by `scripts/partE_confidence.py`. The ETA itself does not change. The
+four possible values show the distance band of an order in the log.

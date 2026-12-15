@@ -961,3 +961,69 @@ Result:
   saved models on `data/test.csv`, which the option does not touch.
 - Nothing was written to the error stream. A second run of each command printed the same output, and the
   table that `--write-report` writes into the report was byte-identical.
+
+## 2026-12-15: Part E task 4, structured logging and metrics
+
+`scripts/partE_monitoring.py` run from the repository root on branch `part-e` with the conda environment
+`zomato`. It sends 100 complete orders of `data/test.csv` (`random_state=42`) to `/predict/eta` and to
+`/predict/cancel-risk` through FastAPI's test client: 200 requests, one after the other. Three invalid
+bodies follow (`items = 0`, weather "snow", an extra field with a made-up e-mail address).
+
+```text
+$ PYTHONPATH=. python scripts/partE_monitoring.py; echo "exit status: $?"
+Counters
+  total predictions: 200
+  total errors: 3
+Gauge
+  flagged share of the last 100 cancel-risk predictions: 0.11
+Latency distribution of 200 predictions (milliseconds)
+
+| Endpoint | Predictions | P50 | P95 | P99 | Mean | Largest |
+|---|---|---|---|---|---|---|
+| all | 200 | 15.52 | 17.51 | 18.74 | 16.09 | 67.64 |
+| /predict/eta | 100 | 15.48 | 17.42 | 20.65 | 16.27 | 67.64 |
+| /predict/cancel-risk | 100 | 15.59 | 17.52 | 18.72 | 15.90 | 18.73 |
+
+20 log lines: the first 16, the next flagged order and the 3 refused requests
+{"timestamp": "2026-12-15T07:10:56.348+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 200, "prediction": 47.22, "confidence": 0.9311, "latency_ms": 67.64}
+{"timestamp": "2026-12-15T07:10:56.370+00:00", "endpoint": "/predict/cancel-risk", "model_version": "cancel_pipeline@9a8c7c6ff6e3", "status": 200, "prediction": 0, "confidence": 0.9846, "latency_ms": 18.72}
+{"timestamp": "2026-12-15T07:10:56.389+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 200, "prediction": 59.49, "confidence": 0.9311, "latency_ms": 17.15}
+{"timestamp": "2026-12-15T07:10:56.409+00:00", "endpoint": "/predict/cancel-risk", "model_version": "cancel_pipeline@9a8c7c6ff6e3", "status": 200, "prediction": 0, "confidence": 0.9269, "latency_ms": 17.06}
+{"timestamp": "2026-12-15T07:10:56.430+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 200, "prediction": 46.91, "confidence": 0.9528, "latency_ms": 17.27}
+{"timestamp": "2026-12-15T07:10:56.450+00:00", "endpoint": "/predict/cancel-risk", "model_version": "cancel_pipeline@9a8c7c6ff6e3", "status": 200, "prediction": 0, "confidence": 0.9903, "latency_ms": 16.81}
+{"timestamp": "2026-12-15T07:10:56.469+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 200, "prediction": 37.36, "confidence": 0.9528, "latency_ms": 17.19}
+{"timestamp": "2026-12-15T07:10:56.488+00:00", "endpoint": "/predict/cancel-risk", "model_version": "cancel_pipeline@9a8c7c6ff6e3", "status": 200, "prediction": 0, "confidence": 0.9523, "latency_ms": 15.69}
+{"timestamp": "2026-12-15T07:10:56.506+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 200, "prediction": 51.89, "confidence": 0.9311, "latency_ms": 15.49}
+{"timestamp": "2026-12-15T07:10:56.525+00:00", "endpoint": "/predict/cancel-risk", "model_version": "cancel_pipeline@9a8c7c6ff6e3", "status": 200, "prediction": 0, "confidence": 0.9973, "latency_ms": 15.41}
+{"timestamp": "2026-12-15T07:10:56.543+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 200, "prediction": 56.31, "confidence": 0.8999, "latency_ms": 15.51}
+{"timestamp": "2026-12-15T07:10:56.561+00:00", "endpoint": "/predict/cancel-risk", "model_version": "cancel_pipeline@9a8c7c6ff6e3", "status": 200, "prediction": 0, "confidence": 0.9383, "latency_ms": 15.32}
+{"timestamp": "2026-12-15T07:10:56.580+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 200, "prediction": 83.45, "confidence": 0.8999, "latency_ms": 15.44}
+{"timestamp": "2026-12-15T07:10:56.598+00:00", "endpoint": "/predict/cancel-risk", "model_version": "cancel_pipeline@9a8c7c6ff6e3", "status": 200, "prediction": 0, "confidence": 0.9374, "latency_ms": 15.59}
+{"timestamp": "2026-12-15T07:10:56.617+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 200, "prediction": 65.11, "confidence": 0.8999, "latency_ms": 15.46}
+{"timestamp": "2026-12-15T07:10:56.635+00:00", "endpoint": "/predict/cancel-risk", "model_version": "cancel_pipeline@9a8c7c6ff6e3", "status": 200, "prediction": 0, "confidence": 0.9523, "latency_ms": 15.34}
+{"timestamp": "2026-12-15T07:10:56.745+00:00", "endpoint": "/predict/cancel-risk", "model_version": "cancel_pipeline@9a8c7c6ff6e3", "status": 200, "prediction": 1, "confidence": 0.194, "latency_ms": 17.27}
+{"timestamp": "2026-12-15T07:11:00.074+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 422, "prediction": null, "confidence": null, "latency_ms": 0.59}
+{"timestamp": "2026-12-15T07:11:00.078+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 422, "prediction": null, "confidence": null, "latency_ms": 0.47}
+{"timestamp": "2026-12-15T07:11:00.081+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 422, "prediction": null, "confidence": null, "latency_ms": 0.7}
+
+FINAL: 200 predictions, 3 errors, flagged share 0.11; every log line has exactly the 7 fields
+exit status: 0
+```
+
+Result:
+
+- **Latency of the 200 predictions: P50 15.52 ms, P95 17.51 ms, P99 18.74 ms** (mean 16.09 ms). The slowest
+  request, 67.64 ms, was the first one after the start. The test client calls the app directly, so no
+  network time is included.
+- **Why the P99 matters more than the average (draft, to rewrite in your own words):** the average hides
+  the slow requests (here the mean is 16 ms although one request took 68 ms), while the P99 shows how long
+  the unluckiest 1 percent of the customers wait at least.
+- The latencies change from run to run: three earlier runs gave a P99 of 32.75, 32.23 and 20.04 ms, with
+  means of 17.03, 17.27 and 17.01 ms. With 200 requests the P99 depends on the two or three slowest. The
+  counts, the flagged share and the predictions were the same in every run.
+- Counters: 200 predictions and 3 errors. Gauge: 11 of the last 100 cancel-risk predictions were flagged.
+- The script checks that every line has exactly the seven fields shown, that the P99 recomputed from the
+  log equals the one in the metrics, and that the made-up e-mail address of the refused body is not in the
+  log. A line has no customer, restaurant or order identifier and no field of the request body.
+- `logs/predictions.jsonl` is gitignored (`git check-ignore` prints its name), so only the sample above is
+  in the repository.

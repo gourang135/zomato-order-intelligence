@@ -3,7 +3,8 @@
 The models of Parts B and D wrapped in a service that behaves exactly like the offline code, with
 release gates, monitoring, drift detection and a review of the risks. Section 1.3 is produced by
 `scripts/partE_guard_chain.py`; the checks of section 1.4 are run by `tests/api_checks.py`;
-section 3 is produced by `mlops/pipeline_gates.py`.
+section 3 is produced by `mlops/pipeline_gates.py`, section 4.1 by
+`scripts/partE_confidence.py`, and the figures of section 4.3 by `scripts/partE_monitoring.py`.
 
 > Each table is written by a script between hidden `BEGIN generated` and `END generated` markers. To
 > change a number, re-run the script rather than editing the table. Everything outside the markers is
@@ -202,3 +203,92 @@ failing one, in which the training column `items` is made constant.
 **Analysis** The 5% minimum for the minority class can be changed with `--min-minority-share`, and for a
 naturally rare event we lower it, because such a target stays below 5% even when the data is correct, so
 a fixed 5% minimum would block every release.
+
+## 4. Structured logging and metrics (task 4)
+
+### 4.1 The confidence value of a prediction (decision D21)
+
+Every log line carries a confidence value. Everything below is measured on complete training orders,
+each scored by a copy of the pipeline fitted on the other four folds; the test set is not used.
+
+**How often the ETA is right, by kind of order:**
+
+<!-- BEGIN generated:confidence_eta_groups -->
+| Training orders | Orders | RMSE (min) | Within 5 min | Within 10 min | Within 15 min |
+|---|---|---|---|---|---|
+| all complete orders | 8,993 | 5.55 | 63.8% | 92.4% | 99.3% |
+| Distance: under 2 km | 2,032 | 5.03 | 68.2% | 95.3% | 99.7% |
+| Distance: 2-5 km | 4,148 | 5.40 | 64.8% | 93.1% | 99.5% |
+| Distance: 5-10 km | 2,448 | 5.94 | 60.2% | 90.0% | 99.1% |
+| Distance: 10 km and over | 365 | 7.00 | 53.2% | 84.1% | 96.2% |
+| Weather: clear | 6,290 | 5.52 | 64.2% | 92.2% | 99.3% |
+| Weather: heavy_rain | 729 | 5.72 | 62.0% | 92.6% | 99.0% |
+| Weather: rain | 1,974 | 5.56 | 63.3% | 92.8% | 99.3% |
+| Hour: other hours | 5,444 | 5.53 | 64.2% | 92.4% | 99.4% |
+| Hour: peak (19 to 21) | 3,549 | 5.57 | 63.3% | 92.3% | 99.2% |
+| City: Bengaluru | 1,782 | 5.48 | 65.5% | 92.9% | 99.3% |
+| City: Delhi | 1,748 | 5.51 | 63.6% | 92.5% | 99.5% |
+| City: Hyderabad | 1,639 | 5.53 | 63.9% | 92.2% | 99.5% |
+| City: Mumbai | 1,988 | 5.65 | 62.6% | 92.0% | 99.0% |
+| City: Pune | 1,836 | 5.54 | 63.8% | 92.4% | 99.2% |
+<!-- END generated:confidence_eta_groups -->
+
+**Three ways of giving an ETA a confidence.** A: the share of all orders that arrive within 10 minutes of
+the estimate. B: the same share, for orders in the same distance band. C: the margin in minutes that 90
+percent of the orders in the band stay within. The stated values come from the other four folds.
+
+<!-- BEGIN generated:confidence_eta_options -->
+| Distance | Orders | Really within 10 min | A states | B states | C states | Really within C's margin |
+|---|---|---|---|---|---|---|
+| under 2 km | 2,032 | 95.3% | 92.4% | 95.3% | +/- 8.3 min | 90.0% |
+| 2-5 km | 4,148 | 93.1% | 92.4% | 93.1% | +/- 8.9 min | 90.1% |
+| 5-10 km | 2,448 | 90.0% | 92.4% | 90.0% | +/- 10.0 min | 90.0% |
+| 10 km and over | 365 | 84.1% | 92.4% | 84.1% | +/- 11.3 min | 90.1% |
+<!-- END generated:confidence_eta_options -->
+
+**The confidence of a cancellation flag.** An order is flagged from a probability of 0.13, so most flagged
+orders are still more likely to be completed than cancelled:
+
+<!-- BEGIN generated:confidence_flag -->
+| Order is | Orders | The flag was right | Probability that the flag is right (mean) | Larger of p and 1 - p (mean) |
+|---|---|---|---|---|
+| flagged | 1,186 | 25.5% | 25.1% | 76.5% |
+| not flagged | 7,540 | 96.3% | 96.3% | 96.3% |
+<!-- END generated:confidence_flag -->
+
+The log uses option B for an ETA (D21, `docs/decisions.md`) and the probability that the flag is right for
+a cancellation flag: p when the order is flagged, 1 - p when it is not. The larger of p and 1 - p would
+state a high confidence for flags that are mostly wrong.
+
+### 4.2 The log line and the metrics
+
+Every request to `/predict/eta` or `/predict/cancel-risk` writes one JSON line to `logs/predictions.jsonl`
+(gitignored). A middleware in `app/main.py` times the whole request, and `mlops/monitoring.py` counts it
+and writes the line. A line has exactly seven fields:
+
+| Field | Meaning |
+|---|---|
+| `timestamp` | time of the answer, in UTC |
+| `endpoint` | `/predict/eta` or `/predict/cancel-risk` |
+| `model_version` | file name and the start of its SHA-256 hash |
+| `status` | 200, or 422 for an invalid body, or 500 for a failure in the service |
+| `prediction` | the ETA in minutes, or 1 (flagged) or 0 (not flagged); `null` if there was none |
+| `confidence` | how likely the prediction is to be right (section 4.1); `null` if there was none |
+| `latency_ms` | milliseconds from receiving the request to having the answer |
+
+The monitor never receives the request body, so no line can hold it, and no customer, restaurant or order
+identifier. `/support/ask` is not logged: it answers questions in free text, which may hold personal data.
+
+| Metric | Type | What it measures |
+|---|---|---|
+| Total predictions, total errors | counter | requests that got a prediction, and requests that did not (422 or 500) |
+| Flagged share | gauge | share of the last 100 cancel-risk predictions that were flagged |
+| Latency | distribution | milliseconds per prediction, read as P50, P95 and P99; errors are left out, because an invalid body is refused in about 1 ms and would make the predictions look faster than they are |
+
+### 4.3 200 simulated requests
+
+`scripts/partE_monitoring.py` sends 100 complete test orders to both prediction endpoints, then 3 invalid
+bodies. The counters show 200 predictions and 3 errors, and the gauge shows that 11 of the last 100
+cancel-risk predictions were flagged. P50, P95 and P99, 20 sample log lines and the sentence on why the P99
+matters more than the average are in `docs/verification_log.md` (2026-12-15, Part E task 4). The latencies
+are kept there and not here because they change from run to run.
