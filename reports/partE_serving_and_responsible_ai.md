@@ -2,7 +2,8 @@
 
 The models of Parts B and D wrapped in a service that behaves exactly like the offline code, with
 release gates, monitoring, drift detection and a review of the risks. Section 1.3 is produced by
-`scripts/partE_guard_chain.py`; the checks of section 1.4 are run by `tests/api_checks.py`.
+`scripts/partE_guard_chain.py`; the checks of section 1.4 are run by `tests/api_checks.py`;
+section 3 is produced by `mlops/pipeline_gates.py`.
 
 > Each table is written by a script between hidden `BEGIN generated` and `END generated` markers. To
 > change a number, re-run the script rather than editing the table. Everything outside the markers is
@@ -151,3 +152,53 @@ within 1e-9; and that an injection attempt to `/support/ask` is refused. It exit
 full output is in `docs/verification_log.md` (2026-12-14, Part E task 1). The largest difference
 between the API and the offline pipeline was 2.8e-17: the offline side predicts the five rows in one
 batch, and predicting them one at a time, as the API does, gives exactly the API's values.
+
+## 2. Packaging (task 2)
+
+`requirements.txt` pins every package the code imports and names PyTorch's CPU index, so torch installs
+as the CPU build. The `Dockerfile` starts from `python:3.12.16-slim`, installs the requirements before it
+copies the code, so that a code change reuses the installed libraries, and starts Uvicorn on
+`0.0.0.0:8000` as an unprivileged user. The image was built and run: the commands, the `/health` answer
+and the reason why `/support/ask` refuses inside the container are in `docs/verification_log.md`
+(2026-12-14, Part E task 2).
+
+## 3. Release gates (task 3)
+
+`mlops/pipeline_gates.py` decides whether the two saved pipelines may be released. It runs three gates
+and exits with status 1 if any check fails, so a release script can stop on it. All three gates always
+run, so one run shows every problem.
+
+- **Data-quality gate** (`data/train.csv`). It fits a fresh copy of every step before the model, as
+  retraining would, and checks the features that come out. The saved encoder keeps its training
+  categories, so with the saved steps the feature count could never change and the check would test
+  nothing. The expected count is the width the released model was trained on.
+- **Model gate** (`data/test.csv`). The ETA baseline predicts the training mean for every order, as in
+  Part B. The precision-recall AUC is compared with the positive rate, because that is the score of a
+  model that only guesses.
+- **Output gate** (`data/test.csv`). A NaN probability keeps NaN as its label: compared with the
+  threshold it would give "not flagged", and a broken prediction would pass as a safe order.
+
+<!-- BEGIN generated:release_gates -->
+| Gate | Check | Result | Measured |
+|---|---|---|---|
+| data-quality gate | eta_pipeline: no missing value after imputation | pass | 581 gaps in the 9 input columns; 0 missing or infinite values after the pipeline's imputation |
+| data-quality gate | eta_pipeline: feature count | pass | 29 features; the released model expects exactly 29 |
+| data-quality gate | eta_pipeline: no constant feature | pass | none of the 29 features is constant |
+| data-quality gate | cancel_pipeline: no missing value after imputation | pass | 862 gaps in the 10 input columns; 0 missing or infinite values after the pipeline's imputation |
+| data-quality gate | cancel_pipeline: feature count | pass | 30 features; the released model expects exactly 30 |
+| data-quality gate | cancel_pipeline: no constant feature | pass | none of the 30 features is constant |
+| data-quality gate | cancelled is binary | pass | values [0, 1], 0 missing |
+| data-quality gate | minority-class share | pass | cancelled = 1 in 626 of 9,568 rows (6.54%); the minimum is 5.00% |
+| model gate | ETA test RMSE | pass | 6.118 min, 58.5% below the baseline's 14.750; the minimum is 30% below |
+| model gate | cancel-risk precision-recall AUC | pass | 0.3467, 5.28 times the positive rate 0.0656; the minimum is 2 times |
+| model gate | cancel-risk probabilities contain no NaN | pass | 0 NaN in 2,392 probabilities |
+| output gate | cancel-risk labels are 0 or 1 | pass | 0 of 2,392 labels are something else; 313 orders flagged |
+| output gate | ETA predictions are positive | pass | 0 of 2,392 predictions are zero, negative or NaN; the smallest is 23.17 min |
+<!-- END generated:release_gates -->
+
+The log `docs/verification_log.md` (2026-12-15, Part E task 3) holds this passing run and a deliberately
+failing one, in which the training column `items` is made constant.
+
+**Analysis (draft, to rewrite in your own words).** The 5 percent minimum for the minority class is
+configurable (`--min-minority-share`) and is relaxed for a naturally rare event, because such a target
+stays below 5 percent even when the data is correct, so a fixed minimum would block every release.

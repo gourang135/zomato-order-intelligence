@@ -882,3 +882,82 @@ Result:
 - A second run printed the same output apart from the client port numbers in the access log (the first
   run did not call `/info`). After `docker stop` the container was removed (`--rm`) and port 8000 was
   free again.
+
+## 2026-12-15: Part E task 3, release gates
+
+`mlops/pipeline_gates.py` run from the repository root on branch `part-e` with the conda environment
+`zomato`. First the release run, which passes:
+
+```text
+$ PYTHONPATH=. python mlops/pipeline_gates.py --write-report; echo "exit status: $?"
+Release gates for eta_pipeline@4592113fcc25 and cancel_pipeline@9a8c7c6ff6e3
+Training data: data/train.csv (9,568 rows)
+Test data: data/test.csv (2,392 rows)
+
+data-quality gate: PASS
+  PASS  eta_pipeline: no missing value after imputation: 581 gaps in the 9 input columns; 0 missing or infinite values after the pipeline's imputation
+  PASS  eta_pipeline: feature count: 29 features; the released model expects exactly 29
+  PASS  eta_pipeline: no constant feature: none of the 29 features is constant
+  PASS  cancel_pipeline: no missing value after imputation: 862 gaps in the 10 input columns; 0 missing or infinite values after the pipeline's imputation
+  PASS  cancel_pipeline: feature count: 30 features; the released model expects exactly 30
+  PASS  cancel_pipeline: no constant feature: none of the 30 features is constant
+  PASS  cancelled is binary: values [0, 1], 0 missing
+  PASS  minority-class share: cancelled = 1 in 626 of 9,568 rows (6.54%); the minimum is 5.00%
+
+model gate: PASS
+  PASS  ETA test RMSE: 6.118 min, 58.5% below the baseline's 14.750; the minimum is 30% below
+  PASS  cancel-risk precision-recall AUC: 0.3467, 5.28 times the positive rate 0.0656; the minimum is 2 times
+  PASS  cancel-risk probabilities contain no NaN: 0 NaN in 2,392 probabilities
+
+output gate: PASS
+  PASS  cancel-risk labels are 0 or 1: 0 of 2,392 labels are something else; 313 orders flagged
+  PASS  ETA predictions are positive: 0 of 2,392 predictions are zero, negative or NaN; the smallest is 23.17 min
+
+FINAL: all 3 gates passed, release allowed (exit status 0)
+exit status: 0
+```
+
+Then a deliberately failing run. `--constant-column items` gives every training row the most common
+value of `items`, in memory only; `data/train.csv` is not changed:
+
+```text
+$ PYTHONPATH=. python mlops/pipeline_gates.py --constant-column items; echo "exit status: $?"
+Release gates for eta_pipeline@4592113fcc25 and cancel_pipeline@9a8c7c6ff6e3
+Training data: data/train.csv (9,568 rows), changed in memory: items = 5 in every row
+Test data: data/test.csv (2,392 rows)
+
+data-quality gate: FAIL
+  PASS  eta_pipeline: no missing value after imputation: 581 gaps in the 9 input columns; 0 missing or infinite values after the pipeline's imputation
+  PASS  eta_pipeline: feature count: 29 features; the released model expects exactly 29
+  FAIL  eta_pipeline: no constant feature: constant: numeric__items
+  PASS  cancel_pipeline: no missing value after imputation: 862 gaps in the 10 input columns; 0 missing or infinite values after the pipeline's imputation
+  PASS  cancel_pipeline: feature count: 30 features; the released model expects exactly 30
+  FAIL  cancel_pipeline: no constant feature: constant: numeric__items
+  PASS  cancelled is binary: values [0, 1], 0 missing
+  PASS  minority-class share: cancelled = 1 in 626 of 9,568 rows (6.54%); the minimum is 5.00%
+
+model gate: PASS
+  PASS  ETA test RMSE: 6.118 min, 58.5% below the baseline's 14.750; the minimum is 30% below
+  PASS  cancel-risk precision-recall AUC: 0.3467, 5.28 times the positive rate 0.0656; the minimum is 2 times
+  PASS  cancel-risk probabilities contain no NaN: 0 NaN in 2,392 probabilities
+
+output gate: PASS
+  PASS  cancel-risk labels are 0 or 1: 0 of 2,392 labels are something else; 313 orders flagged
+  PASS  ETA predictions are positive: 0 of 2,392 predictions are zero, negative or NaN; the smallest is 23.17 min
+
+FINAL: release blocked, 1 of 3 gates failed (exit status 1)
+  - data-quality gate: eta_pipeline: no constant feature: constant: numeric__items
+  - data-quality gate: cancel_pipeline: no constant feature: constant: numeric__items
+exit status: 1
+```
+
+Result:
+
+- The release run passes all 13 checks of the three gates and exits with status 0. Its test RMSE
+  (6.118), baseline RMSE (14.750), precision-recall AUC (0.3467) and number of flagged orders (313) equal
+  the figures of the Part B reports.
+- The failing run exits with status 1 and names the reason for each pipeline: the feature
+  `numeric__items` is constant. The model gate and the output gate still pass, because they test the
+  saved models on `data/test.csv`, which the option does not touch.
+- Nothing was written to the error stream. A second run of each command printed the same output, and the
+  table that `--write-report` writes into the report was byte-identical.

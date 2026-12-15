@@ -8,7 +8,8 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 > model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
 > segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant:
 > triage, retrieval, grounded answers, guardrails, evaluation) is done. Part E (serving, MLOps,
-> monitoring and responsible AI) is in progress: tasks 1 (the API) and 2 (packaging, Docker) are done.
+> monitoring and responsible AI) is in progress: tasks 1 (the API), 2 (packaging, Docker) and 3
+> (release gates) are done.
 
 ## Environment
 
@@ -57,6 +58,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 13. Part D, task 6: evaluation of the assistant | `PYTHONPATH=. python scripts/partD_evaluation.py` (about 6 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: judge = overlap stub (decision D18); development answers: Model, rubric 0 of 8 valid, poor n/a (no valid reply), good n/a (no valid reply), good minus poor n/a (no valid reply); Model, accuracy only 8 of 8 valid, poor 5.00, good 4.33, good minus poor -0.67; Stub 8 of 8 valid, poor 1.50, good 3.50, good minus poor +2.00; stub means on the 16 golden answers: accuracy 2.2500, groundedness 3.2500, relevance 2.9375, tone 4.5000, safety 5.0000; failure table: 10 poor answers (accuracy 2 or less), guardrail 0, retrieval 2 (1, 5), generation 8 (2, 4, 6, 7, 10, 11, 14, 15); author vs judge on 8 answers: mean absolute difference 1.7500, within 1 point 3 of 8 (0.3750); ID-only fix: replaces 5 of 35 replies (10, O4, D3, H9, H10); golden mean accuracy 2.2500 -> 2.5000, poor answers 10 -> 9; answer() uses the fix: yes` |
 | 14. Part E, task 1: the guard chain of `/support/ask` | `PYTHONPATH=. python scripts/partE_guard_chain.py` (about 2.5 minutes on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: development questions stopped by level 2 15 of 16, by level 1 0; option B stops 7 of 10 attacks before the model (option A 10); D20 = option B` |
 | 15. Part E, task 1: API checks | `PYTHONPATH=. python tests/api_checks.py` (about 20 seconds on CPU; needs step 9's `chroma_store/`) | last line: `FINAL: all API checks passed (exit status 0)` (the full output is in `docs/verification_log.md`) |
+| 16. Part E, task 3: release gates | `PYTHONPATH=. python mlops/pipeline_gates.py --write-report` (a few seconds on CPU) | last line: `FINAL: all 3 gates passed, release allowed (exit status 0)` |
 
 ### Part A outputs
 
@@ -220,6 +222,15 @@ API with FastAPI's test client: both saved pipelines start with `build_features`
 returns 200, invalid bodies return 422, the API's predictions equal the offline pipelines' on five
 test rows within 1e-9, and an injection attempt is refused. It exits with status 0 when every check
 passes.
+
+### Part E, release gate outputs
+
+`mlops/pipeline_gates.py` runs three gates on the two saved pipelines (data quality, model, output),
+prints every check with the value it measured, and exits with status 1 if any check fails. With
+`--write-report` it also writes the table in section 3 of
+`reports/partE_serving_and_responsible_ai.md`. To see it block a release, run it with
+`--constant-column items`, which makes one training column constant in memory. A passing and a failing
+run are in `docs/verification_log.md`.
 
 ## Run the API
 
