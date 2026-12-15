@@ -52,13 +52,10 @@ in a distance.
 
 **Decision D13: K = 3** (`docs/decisions.md`). Sections 2 and later use the three-segment model.
 
-**Analysis (draft, to rewrite in your own words)** WCSS always falls as K grows, so the question is how
-much each extra cluster buys. Going from two clusters to three removes 74.9% of the WCSS; every cluster
-after that removes 10% or less (9.9, 8.6, 5.3 and 5.0%). The curve bends sharply at K = 3: that is the
-elbow. The Dunn index agrees. It is highest at K = 3 (0.334, about twice the 0.174 at K = 2). At K = 4 it
-falls to 0.011: the closest customers in different clusters are then only 0.033 apart, against 1.028 at
-K = 3, so the fourth cluster cuts through an existing group instead of separating a new one. Both
-columns point to three segments.
+**Analysis** We chose 3 groups because both measures point to K = 3. Going from 2 to 3 clusters
+removes 74.9% of the WCSS, and every extra cluster after that removes 10% or less, so the curve
+bends at K = 3 (the elbow). The Dunn index is also highest at K = 3 (0.334). At K = 4 it drops to
+0.011, which means the fourth cluster just cuts an existing group in two.
 
 ## 2. Segment profiles and dimensionality reduction (task 2)
 
@@ -76,19 +73,14 @@ means over all 1,800 customers are in section 1.1, for comparison.
 | 3 | Late-night premium spenders | 338 | 0.188 | 5.076 | 647.268 | 0.150 | 0.402 | Operations: put extra riders on the late-night shift and feature premium restaurants that stay open late; no discounts, as they rarely use promos |
 <!-- END generated:profiles -->
 
-**Names and actions (draft, to rewrite in your own words)** Each name comes from the columns where a
-segment stands furthest from the average customer (5.5 orders a month, INR 398, promo share 0.23,
-late-night share 0.13).
+**Names and actions**
 
-- **1. Occasional budget diners**, the largest group (47%): the fewest orders (3.1 a month), the
-  smallest baskets (INR 281), and rarely promos or late nights. The opportunity is frequency, so the
-  action is a nudge towards a second order.
-- **2. Promo-driven regulars** (34%): the most frequent (9.0 orders a month), with 45% of orders on a
-  promo, about twice the average. Their orders depend on discounts, so the action keeps them ordering
-  while replacing coupons with a cheaper, predictable membership.
-- **3. Late-night premium spenders**, the smallest group (19%): the largest baskets (INR 647) and 40% of
-  orders late at night, three times the average, with few promos. They pay for convenience, so the
-  action is service at night, not discounts.
+- **1. Occasional budget diners** (47%): they order the least (3.1 a month) and have the smallest
+  baskets (INR 281). Action: nudge them towards a second order.
+- **2. Promo-driven regulars** (34%): they order the most (9.0 a month), and 45% of their orders use
+  a promo. Action: move them from coupons to a cheaper, predictable membership.
+- **3. Late-night premium spenders** (19%): they have the largest baskets (INR 647), and 40% of
+  their orders are late at night. Action: offer better night-time service, not discounts.
 
 ### 2.2 PCA on the four standardised features
 
@@ -132,12 +124,9 @@ checks this), projected onto the first two components.
 | 3 | Late-night premium spenders | 338 | 1.4340 | 2.2305 |
 <!-- END generated:pca_centroids -->
 
-**Analysis (draft, to rewrite in your own words)** PC1 gives every feature a positive weight (0.40 to
-0.55), so it measures overall activity: segment 1, below average on everything, sits at −1.51, and the
-two other segments at +1.27 and +1.43. PC2 sets basket size and late-night ordering (+0.43, +0.61)
-against order frequency and promo use (−0.42, −0.52), so it splits the two active segments: the
-late-night premium spenders at +2.23, the promo-driven regulars at −1.27. On this map the three centres
-are far apart, which agrees with the clear gaps behind decision D13.
+**Analysis** PC1 gives every feature a positive weight, so it shows how active a customer is in
+general. PC2 puts big, late-night baskets on one side and frequent orders with promos on the other,
+so it separates the two active groups. On this map the three group centres are far apart.
 
 **Limitation of PCA for these data** With only four features, PCA does not reduce much here: we
 need three of the four components to keep 95% of the variance, and the two-dimensional map keeps
@@ -221,16 +210,12 @@ The forest's mistakes, with the forest's score (the further below 0, the more ab
 | Normal order flagged | 108013 | 5 | 1,124.00 | 18.00 | 31.80 | 7.00 | -0.0494 |
 <!-- END generated:anomaly_forest_mistakes -->
 
-**Analysis (draft, to rewrite in your own words)** The z-score rule is perfect: its cut-off (INR 9,183)
-falls in the empty gap between the most expensive normal order (INR 2,738) and the cheapest anomaly
-(INR 14,264). The IQR rule also catches all 120, but its cut-off (INR 2,052.5) lies inside the normal
-orders' long tail, so it flags 36 normal orders too (precision 0.769). The isolation forest must flag
-exactly 1 percent of the orders (120). It spends 3 flags on normal orders that are unusual in their
-delivery, not their basket (15.5 to 18 km away with about 32 minutes of preparation; one also has a rider
-already carrying 7 orders), so 3 anomalies with scores just above its threshold are left out. A caveat on all
-three: these anomalies are easy. Every one has 25 or more items and every normal order has 6 or fewer,
-so the single rule "items > 6" would also be perfect. Real abnormal orders are rarely this well
-separated.
+**Analysis** The z-score rule is perfect because its cut-off (INR 9,183) falls in the empty gap
+between the most expensive normal order (INR 2,738) and the cheapest anomaly (INR 14,264). The IQR
+rule also catches all 120 anomalies, but its cut-off (INR 2,052.5) is inside the long tail of normal
+orders, so it also flags 36 normal orders (precision 0.769). The isolation forest must flag exactly
+120 orders and spends 3 flags on unusual deliveries, so it misses 3 anomalies. But these anomalies
+are easy: every one has 25 or more items, so the simple rule "items > 6" would also be perfect.
 
 ## 4. Sensitivity and limits (task 4)
 
@@ -402,15 +387,10 @@ Neighbours used when there were any: median **2**, maximum **8** (the cap is 10)
 | Restaurant (a column of the matrix) | 168 | 195.5 | 226 |
 <!-- END generated:cf_density -->
 
-**Analysis (draft, to rewrite in your own words)** The item-based predictor has the lower error: RMSE
-1.0055 against 1.1751 for the global mean, 14.4 percent less. The global mean gives every user the same
-guess, 2.94; the item-based rule moves each guess towards the user's own ratings of similar
-restaurants. Sparsity decides how far that can go. With 91.8 percent of the matrix empty, a user has a
-median of only 5 training ratings, and two restaurants share a median of only 13 raters, so the
-similarities are weak (at most 0.10). Even so, 85.2 percent of the test ratings found at least one rated
-restaurant with a positive similarity, so most predictions use the user's taste. The rest fall back on
-the user's mean, which alone does worse than the global mean (1.3102): five ratings are too few to
-judge a user on their own.
+**Analysis** The item-based predictor is better: its RMSE is 1.0055, against 1.1751 for the global
+mean, 14.4% lower. It is not much better because 91.8% of the table is empty. In the training set a
+user has a median of only 5 ratings, so the similarities between restaurants are weak (at most 0.10)
+and there is little to learn from.
 
 ### 5.5 Top-5 recommendations for users 1, 2 and 3
 
@@ -448,12 +428,7 @@ restaurant was already rated, and that the lists match the brief's reference run
 | 3 | 5 | 14 | 4.000000 | 1 |
 <!-- END generated:cf_top5 -->
 
-**Analysis (draft, to rewrite in your own words)** All three lists match the brief's reference run and
-leave out every restaurant the user has rated. User 2 gets confident recommendations (predicted 4.64 to
-4.78), each built from two of their rated restaurants. User 1 rated six of their seven restaurants a 2,
-so even the best candidate is predicted only 2.47: a top-5 list always has five entries, even when none
-is likely to please. User 3 rated only three restaurants (28 a 4; 2 and 39 a 2). Twenty-one candidates
-are positively similar to restaurant 28 alone among those three, so each is predicted 2.667 + (4 −
-2.667) = 4.0, a copy of one rating, and the tie-break picks the five smallest ids. The brief's reference
-calls 4.0 "the user's mean", but user 3's mean is 2.667 (all three ratings, in the training set and in
-the refit); 4.0 is their rating of restaurant 28.
+**Analysis** User 2 gets strong recommendations (predicted 4.64 to 4.78). User 1's list is weak
+because they rated six of their seven restaurants a 2, so even the best candidate is predicted only
+2.47. User 3's list is weak because they rated only three restaurants, so every prediction is just a
+copy of their one rating of 4.0.

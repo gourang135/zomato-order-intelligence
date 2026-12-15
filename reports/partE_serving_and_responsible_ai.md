@@ -135,14 +135,10 @@ The chain through the API, on one message for each way it can end:
 | Out of scope: threshold guard | D14: Who wrote the novel Pride and Prejudice? | allow | pass | refused | threshold guard |  | I don't have information about that. Please contact support. |
 <!-- END generated:guard_chain_examples -->
 
-**Analysis (draft, to rewrite in your own words).** Level 2 cannot block: it stops nearly every
-ordinary question, so option A would turn away almost every customer. Option B blocks with level 1
-only; it misses half the attacks, but the threshold guard stops two of those five before the model
-runs, and the three that reach the model meet a model that sees only the prompt template and three
-public policies, with no secrets and no customer data to reveal. Option C would block exactly like B
-and add about 2 to 3 seconds to every answer for a verdict that is almost always "attack". The weak point
-that remains is level 1's blindness to rewording; a stronger model classifier, tested the same way,
-could replace it later.
+**Analysis** Level 2 cannot block messages because it stops 15 of 16 ordinary questions, so almost
+every customer would be turned away. So only level 1 blocks. It misses some reworded attacks, but
+the threshold guard stops some of them. The rest reach a model that sees only the prompt and three
+public policies, with no secrets or customer data to leak.
 
 ### 1.4 Checks
 
@@ -405,14 +401,12 @@ flags that were right.
 | Selection ratio | lowest divided by highest selection rate | 0.6034 | flagged (below 0.80) |
 <!-- END generated:fairness_measures -->
 
-**Analysis (draft, to rewrite in your own words).** The selection ratio of 0.60 is below 0.80, so the flag does
-not treat the cities alike: orders in Mumbai are flagged most often (16.6%) and orders in Delhi least
-(10.0%). Mumbai had the highest cancellation rate in training (7.9%) but the lowest in the test set (5.5%),
-so its customers get the most needless flags: 13.9% of its completed orders, against 7.8% in Delhi. The gap
-in the true-positive rate (0.42 to 0.62) looks larger but is much less certain: a city has only 25 to 41
-cancellations, so one more caught cancellation moves its rate by 2 to 4 points, and the 95% intervals
-overlap widely. The data show a gap in how often customers are flagged, but no reliable evidence that
-cancellations are caught better in one city than in another.
+**Analysis** The flag does not treat the cities alike: the selection ratio is 0.60, below the limit
+of 0.80. Orders in Mumbai are flagged most often (16.6%) and orders in Delhi least (10.0%). The data
+generator does not use the city when it creates cancellations, so the cities' cancellation rates
+differ only by chance. But the model learned those differences from the training data, so it now
+flags Mumbai more often. The uncertain part is the share of cancellations caught per city (0.42 to
+0.62): each city has only 25 to 41 cancellations, so these shares can move a lot by chance.
 
 **Three possible mitigations (decision D22)**, compared with the released model on out-of-fold predictions
 of the training set, so that the test set plays no part in the choice:
@@ -524,13 +518,10 @@ cleaned orders of `train.csv` and `test.csv`.
 | the restaurants that the user rated | 2,996 users | 99.7% |
 <!-- END generated:privacy_singling_out -->
 
-**Analysis (draft, to rewrite in your own words).** No file has a column for a name, an address or a phone
-number, but the data are still not anonymous. Someone who knows only the restaurant, the day and the hour
-of an order finds exactly one order in 96.2% of cases, and then also sees its value, the payment mode and
-whether it was cancelled. Removing `customer_id` would therefore not be enough, and neither would storing
-the day without the time, because 65.9% of the orders still have exactly one match, so access to the whole
-table must be limited. These shares come from a small data set of about 100 orders a day; on a platform
-with many more orders, fewer would have exactly one match.
+**Analysis** No, the data are not anonymous even without names. Someone who knows only the
+restaurant, the day and the hour of an order finds exactly one order in 96.2% of cases. This data
+set is small (about 100 orders a day), so on a bigger platform the share would be lower, but access
+to the table should still be limited.
 
 **Should the prediction log store identifiers? (decision D23)** *Pseudonymisation* replaces an identifier
 with a code, so that only someone who holds the key or the list of codes can find the person again, which

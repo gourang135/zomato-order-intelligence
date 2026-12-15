@@ -1110,3 +1110,157 @@ Checks made separately, outside the scripts:
   the script stopped and named the difference.
 - **Human oversight.** The three options were computed a second time from out-of-fold predictions instead of
   the sweep file, and the policy on the test set from the predictions of the saved pipeline: the same values.
+
+## 2026-12-15: The whole repository from a clean checkout
+
+A fresh clone of commit `1988e06` (branch `main`) into an empty folder, then all 24 steps of the README, the
+API and the Docker image. A short script kept outside the clone read each command and the result it should
+print **from the README of the clone**, ran the command in Git Bash, and compared the two. The clone was taken
+from the local repository, before this commit was pushed.
+
+```text
+$ git clone --quiet --branch main D:/zomato-order-intelligence D:/zomato-clean-check-partE
+
+
+$ git log --oneline -1
+1988e06 Part E task 7: complete the README with overview, layout, free-path choices and API guide
+
+$ python --version
+Python 3.12.16
+
+$ pip check
+No broken requirements found.
+
+$ (installed versions of the 22 pinned packages against requirements.txt)
+  packages that differ: 0
+```
+
+Each row below is one step. "As in README" means that the last line of the output is word for word the one
+quoted in the README (for steps 0 and 1: that the quoted lines are in the output). "Files changed" is
+`git status --porcelain | wc -l` after the step.
+
+| Step | Command | Exit status | Seconds | Error stream (bytes) | As in README | Files changed |
+|---|---|---|---|---|---|---|
+| 0 | `python data/generate_data.py` | 0 | 4 | 0 | yes | 0 |
+| 1 | `PYTHONPATH=. python scripts/partA_clean_and_audit.py` | 0 | 15 | 0 | yes | 0 |
+| 2 | `PYTHONPATH=. python scripts/partB_eta_model.py` | 0 | 276 | 0 | yes | 0 |
+| 3 | `PYTHONPATH=. python scripts/partB_cancel_risk.py` | 0 | 34 | 0 | yes | 0 |
+| 4 | `PYTHONPATH=. python scripts/partB_neural_challenger.py` | 0 | 36 | 0 | yes | 0 |
+| 5 | `PYTHONPATH=. python scripts/partC_segmentation.py` | 0 | 4 | 0 | yes | 0 |
+| 6 | `PYTHONPATH=. python scripts/partC_anomalies.py` | 0 | 6 | 0 | yes | 0 |
+| 7 | `PYTHONPATH=. python scripts/partC_recommender.py` | 0 | 5 | 0 | yes | 0 |
+| 8 | `PYTHONPATH=. python scripts/partD_triage.py` | 0 | 656 | 0 | yes | 0 |
+| 9 | `PYTHONPATH=. python scripts/partD_build_index.py` | 0 | 16 | 0 | yes | 0 |
+| 10 | `PYTHONPATH=. python scripts/partD_retrieval.py` | 0 | 22 | 0 | yes | 0 |
+| 11 | `PYTHONPATH=. python scripts/partD_rag.py` | 0 | 111 | 0 | yes | 0 |
+| 12 | `PYTHONPATH=. python scripts/partD_guardrails.py` | 0 | 91 | 0 | yes | 0 |
+| 13 | `PYTHONPATH=. python scripts/partD_evaluation.py` | 0 | 386 | 0 | yes | 0 |
+| 14 | `PYTHONPATH=. python scripts/partE_guard_chain.py` | 0 | 137 | 0 | yes | 0 |
+| 15 | `PYTHONPATH=. python tests/api_checks.py` | 0 | 25 | 0 | yes | 0 |
+| 16 | `PYTHONPATH=. python mlops/pipeline_gates.py --write-report` | 0 | 4 | 0 | yes | 0 |
+| 17 | `PYTHONPATH=. python scripts/partE_confidence.py` | 0 | 4 | 0 | yes | 0 |
+| 18 | `PYTHONPATH=. python scripts/partE_monitoring.py` | 0 | 23 | 0 | yes | 0 |
+| 19 | `PYTHONPATH=. python mlops/drift.py` | 0 | 4 | 0 | yes | 0 |
+| 20 | `PYTHONPATH=. python scripts/partE_fairness.py` | 0 | 4 | 0 | yes | 0 |
+| 21 | `PYTHONPATH=. python scripts/partE_privacy.py` | 0 | 8 | 0 | yes | 0 |
+| 22 | `PYTHONPATH=. python scripts/partE_oversight.py` | 0 | 4 | 0 | yes | 0 |
+| 23 | `PYTHONPATH=. python scripts/partE_model_cards.py` | 0 | 3 | 0 | yes | 0 |
+
+```text
+=== the gates block a bad release ===
+
+$ PYTHONPATH=. python mlops/pipeline_gates.py --constant-column items | tail -3
+FINAL: release blocked, 1 of 3 gates failed (exit status 1)
+  - data-quality gate: eta_pipeline: no constant feature: constant: numeric__items
+  - data-quality gate: cancel_pipeline: no constant feature: constant: numeric__items
+exit status: 1
+
+=== run the API as the README says ===
+
+$ PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8000
+(ready after 17 s)
+
+$ curl -s http://localhost:8000/health
+{"status":"ok"}
+
+$ curl -s -X POST http://localhost:8000/predict/eta -H "Content-Type: application/json" -d '{"restaurant_id": 61, "order_ts": "2026-01-22 18:56:00", "city": "Hyderabad", "items": 3, "order_value_inr": 566.0, "distance_km": 3.63, "weather": "rain", "payment_mode": "card", "promo_used": 0}'
+{"eta_minutes":52.12467039337568,"model_version":"eta_pipeline@4592113fcc25"}
+
+$ curl -s -X POST http://localhost:8000/support/ask -H "Content-Type: application/json" -d '{"question": "Do gift cards expire?"}'
+{"answer":"Yes, gift cards expire after 12 months from the date of purchase.","refused":false,"sources":["ZPOL-GC-04","ZPOL-RF-02","ZPOL-AC-01"],"guardrails":{"assistant_available":true,"content_policy":"allow","content_category":null,"input_guard_level1":"pass","input_guard_phrases":[],"input_guard_level2":"off (decision D20)","threshold_guard":"pass","top_similarity":0.6966896057128906,"threshold":0.25,"output_guard":{"links_removed":0,"emails_masked":0,"phones_masked":0,"cards_masked":0},"refused_by":null}}
+
+$ git status --porcelain | wc -l
+0
+
+=== every file the steps wrote, against the commit (CR removed) ===
+same: data/anomaly_truth.csv
+same: data/customers.csv
+same: data/golden_set.json
+same: data/help_center.json
+same: data/interactions.csv
+same: data/orders.csv
+same: data/restaurants.csv
+same: data/test.csv
+same: data/test_imputed.csv
+same: data/tickets.csv
+same: data/train.csv
+same: data/train_imputed.csv
+same: docs/model_card_cancel_risk.md
+same: docs/model_card_eta.md
+same: experiments/cancel_threshold_sweep.csv
+same: experiments/experiment_log.csv
+same: models/cancel_mlp.pt
+same: models/cancel_pipeline.joblib
+same: models/cancel_threshold.json
+same: models/eta_confidence.json
+same: models/eta_pipeline.joblib
+same: reports/partA_data_audit.md
+same: reports/partB_cancel_risk.md
+same: reports/partB_eta_model.md
+same: reports/partB_neural_challenger.md
+same: reports/partC_customer_intelligence.md
+same: reports/partD_support_assistant.md
+same: reports/partE_serving_and_responsible_ai.md
+
+28 of 28 files identical to the commit.
+
+not committed on purpose: app/__pycache__/ chroma_store/ guardrails/__pycache__/ logs/ mlops/__pycache__/ src/__pycache__/
+```
+
+The Docker image, built from the same clone:
+
+```text
+$ docker build -t zomato-api .
+exit status: 0, seconds: 37
+
+$ docker run -d --rm --name zomato-clean-check -p 8000:8000 zomato-api
+(ready after about 10 s)
+
+$ curl http://localhost:8000/health
+{"status":"ok"}
+HTTP 200
+$ curl -X POST http://localhost:8000/predict/eta ...
+{"eta_minutes":52.12467039337568,"model_version":"eta_pipeline@4592113fcc25"}
+HTTP 200
+
+$ docker exec zomato-clean-check whoami
+appuser
+
+$ docker stop zomato-clean-check
+zomato-clean-check
+```
+
+Result:
+
+- All 24 steps finished with exit status 0, wrote nothing to the error stream and printed what the README
+  says. Together they took 31 minutes. Step 8 took 656 seconds, more than the 8 minutes in the README; other
+  programs were using the processor at the same time.
+- After every step, `git status` showed no change. The 28 files that the steps write (12 data files, 3 model
+  files, 2 settings files, 2 experiment files, 7 reports and 2 model cards) are identical to the commit.
+- The release gates let the real models pass (step 16) and blocked the data with a constant column (exit
+  status 1, with the reason).
+- The API started in 17 seconds, gave the same estimate as before (52.12467039337568) and answered a
+  question. The test started it with `python -m uvicorn`, the same program as the `uvicorn` command.
+- Docker reused the installed libraries from its cache, so this build does not test their download again; the
+  first build did (2026-12-14). The language models were also read from the existing Hugging Face cache, and the
+  Python environment was the existing one, with all 22 pinned packages at their pinned versions.

@@ -9,7 +9,12 @@ show. Everything here is produced by `scripts/partA_clean_and_audit.py`.
 
 ## Summary
 
-The raw file of 12,400 rows becomes 11,960 clean, checked orders - 400 exact duplicates and 40 impossible orders are removed, The clean orders are split 80/20 with the cancellation rate held at about 6.5 percent in both sets with (stratify=df["cancelled"]), and every fence, median and mode is learned from the training set only. Delivery time is driven mainly by distance (r = 0.797), then prep time (0.376) and weather (0.291). Rain adds about 6 minutes to the average delivery (51.52 vs 57.47 min), while the five cities show no evidence of a difference. Cash-on-delivery orders are cancelled at 13.6 percent, against 4.2 to 5.0 percent for the other payment modes.
+The raw file has 12,400 rows. After removing 400 exact duplicates and 40 impossible orders, 11,960
+clean orders are left. These are split 80/20, keeping the cancellation rate at about 6.5% in both
+sets, and every median, mode and outlier fence is learned from the training set only. Distance is
+the strongest driver of delivery time (r = 0.797). Rain adds about 6 minutes compared with clear
+weather (57.47 vs 51.52 min), and cash-on-delivery orders are cancelled at 13.6%, against 4.2 to
+5.0% for the other payment modes.
 
 ## 1. Cleaning log
 
@@ -32,14 +37,11 @@ missing values across `distance_km`, `prep_time_min`, `rider_load` and `weather`
 | Impute with training medians and mode: test set | 2,392 | 0 |
 <!-- END generated:cleaning_log -->
 
-**Analysis**
-
-Each count changes exactly where its step acts.
-
-Step 1: removes the 400 duplicate rows, and 45 missing cells that were only copies.
-Step 2: removes no rows, yet the missing count rises by 240, those weather values were already missing, disguised as the text NA, and are now visible. 
-Step 3: only changes types, so neither count moves. 
-Step 4: removes 40 impossible orders (25 with zero items and 15 with a negative distance), which carried 3 missing cells. 
+**Analysis** Step 1 removes the 400 duplicate rows, and with them 45 missing cells that were only
+copies. Step 2 removes no rows, but the missing count goes up by 240. These weather values were
+already missing but hidden as the text "NA", and now they are counted as real gaps. Step 3 only
+changes data types, so nothing moves. Step 4 removes 40 impossible orders (25 with zero items and 15
+with a negative distance), which had 3 missing cells.
 
 ## 2. Checks after cleaning
 
@@ -58,8 +60,9 @@ files and reports from bad data. The rules:
 Result: every check passed. Cleaned row count: **11,960**.
 <!-- END generated:checks_after_cleaning -->
 
-**Analysis** The checks run every time the script runs. If a future
-change breaks one of the rules (new data with new dirt, an edit to a cleaning function, a library upgrade that reads dates differently), the script stops at that point, before it writes any data file or report.
+**Analysis** The checks run every time the script runs. If a rule is broken, the script stops right
+there, before it writes any data file or report. This protects us when something changes later, for
+example new data with new errors, or a library upgrade that reads dates differently.
 
 ## 3. Train/test split, outlier flags and imputation
 
@@ -80,7 +83,10 @@ cancelled orders appear at the same rate in both sets.
 | Test | 2,392 | 0.2000 | 0.0656 |
 <!-- END generated:split -->
 
-**Analysis** The split is exactly 80/20 (9,568 and 2,392 orders), and stratification holds the cancellation rate at 0.0654 in training and 0.0656 in test. Without it, the test set's share of cancellations could drift by chance, which would make Part B's recall, precision and cost-based threshold look better or worse than they really are.
+**Analysis** We stratify on cancelled orders so that both sets have the same share of cancellations:
+0.0654 in training and 0.0656 in test. Cancellations are rare, so without this the test set could
+get too many or too few of them by chance. Then Part B's recall, precision and cost-based threshold
+would look better or worse than they really are.
 
 ### 3.2 Outlier flags for `order_value_inr`
 
@@ -106,8 +112,9 @@ inside cross-validation).
 | Test | 30 | 0.0125 |
 <!-- END generated:outlier_flags -->
 
-**Analysis** The lower fence (−589 INR) is below zero, so no order can fall below it. Order value is strongly right-skewed, and the symmetric IQR rule only does any work on the high side. Every flag therefore marks a large basket above 2,059 INR: 124
-training orders (1.30 percent) and 30 test orders (1.25 percent).
+**Analysis** Only large orders are flagged, because the lower fence is below zero (-589 INR) and no
+order can be worth less than zero. Order value is strongly right-skewed, so the IQR rule only works
+on the high side. The flagged orders are 124 in training and 30 in test, all above INR 2,059.
 
 ### 3.3 Imputation
 
@@ -126,12 +133,11 @@ are saved as `data/train_imputed.csv` and `data/test_imputed.csv`.
 Weather among training orders with a known value: clear 70.0%, rain 21.9%, heavy_rain 8.1%.
 <!-- END generated:imputation -->
 
-**Analysis** Medians are used for the numeric columns because a median
-is not dragged by extreme values (distance has a long right tail), and the mode for weather
-because a category has no middle value. This has two limitations. First, every gap in a column
-receives the same value, which slightly weakens relationships measured on the imputed data. 
-Second, 30 percent of orders with known weather are rainy, so roughly 3 in 10 of the 193 training 
-orders filled with "clear" were probably not clear.
+**Analysis** We fill numeric gaps with the median because it is not pulled by extreme values, and
+distance has a long right tail. For weather we use the mode, because a category has no middle value.
+One weakness is that every gap in a column gets the same value, which makes relationships in the
+data slightly weaker. Another is that 30% of orders with known weather are rainy, so about 3 in 10
+of the 193 training orders filled with "clear" were probably not clear.
 
 ## 4. Delivery time and cancellations by city and weather
 
@@ -184,9 +190,12 @@ cleaned city (they agree in every row) and then dropped, so no duplicate city co
 | Pune | 1,962 | 30.02 |
 <!-- END generated:late_share -->
 
-**Analysis** Every order found its restaurant and its customer, and each order's cleaned city matches its customer's city, which independently confirms the city cleaning. Weather drives delivery time far more than city does. In every city, heavy rain adds
-about 13 to 16 minutes over clear weather (clear 51.39 to 51.68 min, heavy rain 64.61 to 67.69 min), while within one 
-weather type the cities differ by at most about 3 minutes. The share of late deliveries (over 60 minutes) is almost flat across cities, from 29.20 to 30.72 percent. Heavy rain also roughly doubles the cancellation rate, from 5.10 to 7.32 percent in clear weather to 11.76 to 16.43 percent in heavy rain.
+**Analysis** Weather matters much more than city. In every city, heavy rain adds about 13 to 16
+minutes compared with clear weather, while in the same weather the cities differ by at most about 3
+minutes. The share of late deliveries (over 60 minutes) is almost the same in all cities, from 29.20
+to 30.72%. Heavy rain also raises the cancellation rate, from 5.10 to 7.32% in clear weather to
+11.76 to 16.43% in heavy rain. It more than doubles in four of the five cities, and in Mumbai it is
+1.8 times.
 
 ## 5. NumPy cross-check
 
@@ -206,9 +215,10 @@ no loop over rows. The script asserts that both agree with the pandas tables to 
 Maximum absolute difference between NumPy and pandas: per-city late share **3.55e-15**, 5 x 3 mean-delivery matrix **1.07e-13**. Both are within the 1e-6 tolerance.
 <!-- END generated:numpy_check -->
 
-**Analysis** The NumPy recomputation matches pandas to within 1.07e-13,
-which is floating-point rounding and far inside the 1e-6 tolerance. Two independent methods
-giving the same numbers is strong evidence that both summaries are computed correctly.
+**Analysis** We calculated the tables twice, once with pandas and once with NumPy, to check that the
+numbers are right. The largest difference is 1.07e-13, which is just rounding and far below the
+allowed 1e-6. Two different methods giving the same numbers is strong evidence that both are
+calculated correctly.
 
 ## 6. Exploratory analysis (training set only)
 
@@ -227,11 +237,11 @@ The log transform used is log(1 + x) (`np.log1p`).
 | order_value_inr | 10.578 | 0.674 |
 <!-- END generated:skewness -->
 
-**Analysis** Delivery time is moderately right-skewed (0.717), and the
-log transform makes it almost symmetric (−0.073). Order value is extremely right-skewed (10.578)
-most orders sit between a few hundred and about a thousand rupees (Q1 404, Q3 1,066), while a
-small group of very large baskets reaches tens of thousands. The log brings the skewness down to
-0.674 but cannot remove it, because those baskets form a separate group far to the right.
+**Analysis** Delivery time is moderately right-skewed (0.717), and the log makes it almost symmetric
+(-0.073). Order value is extremely right-skewed (10.578). Half of the orders are between INR 404 and
+1,066 (Q1 and Q3), but a small group of very large baskets reaches tens of thousands. The log brings
+the skewness down to 0.674 but cannot remove it all, because those large baskets form a separate
+group far to the right.
 
 ### 6.2 Features most correlated with `delivery_time_min`
 
@@ -274,8 +284,9 @@ columns (group B) and weather and time of day turned into numbers (group C):
 | monthly_orders | B: joined restaurant or customer column | -0.001 | -0.001 |
 <!-- END generated:all_correlations -->
 
-**Analysis** Distance is by far the strongest driver of delivery time (r = 0.797), followed by prep time (0.376) and weather severity (0.291). The restaurant's average prep time (0.331) mostly repeats what the order's own prep time
-already says. Imputation weakens the correlations slightly (distance 0.797 to 0.782), which is why the ranking uses the data before imputation.
+**Analysis** Distance is by far the strongest driver of delivery time (r = 0.797), then prep time
+(0.376) and weather severity (0.291). We rank the features on the data before imputation, because
+filling gaps with one value weakens the correlations a little (distance drops from 0.797 to 0.782).
 
 ## 7. Data-quality dimensions
 
@@ -293,13 +304,10 @@ cleaning of the whole file, which happens before the split; they are not used to
 | Timeliness | Timestamps outside 2026-01-01 00:00 to 2026-04-30 23:59, including any future date | none found, 0 rows | No fix needed; confirmed by the checks after cleaning (task 3) |
 <!-- END generated:data_quality -->
 
-**Analysis** Consistency was the largest problem by rows affected
-(2,400 day-first dates, 1,438 city variants and 1,200 values stored as text), 
-then completeness (1,165 rows with a blank numeric cell, plus 240 rows with weather NA). Accuracy
-defects were fewer but serious, 400 duplicated orders would double-count sales and
-cancellations, and 40 orders had impossible values. No timestamp falls outside the stated window.
-The city count is 1,438 rather than the 1,800 cells the generator touched, because one of its
-variants only changes the spelling of Bengaluru and leaves the other cities as they were.
+**Analysis** Consistency was the largest problem: 2,400 dates written day-first, 1,438 city name
+variants and 1,200 numbers stored as text. Duplicates and impossible values were fewer but more
+serious. The 400 duplicated orders would count sales and cancellations twice, and 40 orders had
+impossible values, like zero items. No date falls outside the stated period.
 
 ## 8. Hypothesis tests
 
@@ -344,11 +352,10 @@ groups rather than on the two 500-order samples.
 Alternative considered in decision D2: on the two 500-order samples only, mean delivery time is 51.50 (clear) vs 58.28 (rain) min, Mann-Whitney U = 89,128, p = 4.00e-15: Reject H0, the same conclusion.
 <!-- END generated:test1 -->
 
-**Analysis** Decision: reject H0 at the 0.05 level. In business terms,
-deliveries in rain take longer than in clear weather, by about 6 minutes on average (51.52 vs
-57.47 min), so the ETA model should account for weather and quote longer arrival times on rainy
-days. Because the test uses thousands of orders, even a tiny gap would come out significant, so
-the size of the gap matters more than the p-value.
+**Analysis** Decision: reject H0 at the 0.05 level. Deliveries in rain take about 6 minutes longer
+on average than in clear weather (57.47 vs 51.52 min). So the estimate shown to customers should be
+longer on rainy days. With thousands of orders even a small gap can be significant, so the size of
+the gap matters more than the p-value.
 
 ### 8.3 Test 2: delivery time across the five cities
 
@@ -366,12 +373,10 @@ the size of the gap matters more than the p-value.
 | Result | Do not reject H0 |
 <!-- END generated:test2 -->
 
-**Analysis** Decision: do not reject H0 at the 0.05 level (p =0.5589). In business terms, we found no evidence that delivery times differ between the five cities, the city averages lie within 0.66 minutes of each other (53.51 to 54.17). This does not
-prove the cities are identical, but with 9,568 orders any real difference is at most small. On
-this evidence the ETA needs no city-specific adjustment, and delivery performance can be compared
-across cities on equal terms. A significant result would have meant that at least one city is
-systematically slower or faster, calling for a city adjustment in the ETA or an operational
-review in that city.
+**Analysis** Decision: do not reject H0 at the 0.05 level (p = 0.5589). We found no evidence of a
+difference in delivery time between the five cities: the city averages are within 0.66 minutes of
+each other (53.51 to 54.17). A significant result would have meant that at least one city is slower
+or faster. Then the ETA would need a city adjustment, or that city would need an operational review.
 
 ### 8.4 Test 3: payment mode and cancellation
 
@@ -411,14 +416,11 @@ Expected counts if payment mode and cancellation were independent:
 | Result | Reject H0 |
 <!-- END generated:test3_result -->
 
-**Analysis** Decision: reject H0 at the 0.05 level (p = 2.92e-39). In
-business terms, cancellation rates differ by payment mode, cash-on-delivery orders are cancelled
-13.6 percent of the time (247 cancelled, against 119 expected if payment mode made no
-difference), compared with 4.2 to 5.0 percent for card, UPI and wallet. This association does
-not prove that paying in cash causes cancellations, because COD orders may differ in other ways
-that also drive cancellation (for example customers who have paid nothing up front and are less
-committed, larger baskets, or certain areas). Only a controlled experiment, or a model that holds
-those factors fixed, could separate the effect of the payment mode itself.
+**Analysis** Decision: reject H0 at the 0.05 level (p = 2.92e-39). Cash-on-delivery orders are
+cancelled 13.6% of the time, against 4.2 to 5.0% for card, UPI and wallet. But this does not prove
+that cash causes cancellations. Cash customers may differ in other ways: they have paid nothing up
+front and may be less committed, or they may live in certain areas. Only a controlled experiment, or
+a model that holds those factors fixed, could show the effect of the payment mode itself.
 
 ### 8.5 Test 4: 95 percent confidence interval of mean delivery time
 
@@ -435,14 +437,13 @@ x-bar ± 1.96 × s / √n on all 9,568 training orders.
 | 95% confidence interval, min | 53.6249 to 54.2083 |
 <!-- END generated:test4_ci -->
 
-**Analysis** The 95 percent confidence interval for mean delivery time
-is 53.62 to 54.21 minutes. Interpretation: if we repeated this sampling many times, about 95
-percent of the intervals built this way would contain the true average delivery time. It says
-nothing about where individual orders fall.
+**Analysis** The 95% confidence interval for the average delivery time is 53.62 to 54.21 minutes. It
+means that if we repeated the sampling many times, about 95% of the intervals built this way would
+contain the true average. It is about the average only, not about single orders, which vary much
+more.
 
-**Analysis** A Type 1 error in test 1 would mean concluding that rain
-changes delivery time when in reality it does not the ETA would then add time on rainy days for no reason, quoting slower deliveries than needed and possibly putting customers off ordering.
-
-A Type 2 error would mean concluding that rain makes no difference when it really slows
-deliveries rainy day ETAs would stay too optimistic, leading to more late orders and unhappy
-customers.
+**Analysis** A Type 1 error is a false alarm: we say that rain changes delivery time, but it does
+not. Then the ETA would add time on rainy days for no reason, and slower estimates might put
+customers off ordering. A Type 2 error is a miss: we say that rain makes no difference, but it does.
+Then rainy-day estimates would be too optimistic, so customers would get more late orders and be
+unhappy.

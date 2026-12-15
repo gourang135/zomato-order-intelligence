@@ -107,14 +107,12 @@ epoch's mini-batches; the validation loss is measured at the end of the epoch.
 Best validation PR-AUC: **0.3131 at epoch 11**; after epoch 60: 0.2045. The validation loss is lowest at epoch 7 (1.0153) and 1.8177 at the end, while the training loss falls from 1.2893 to 0.3605.
 <!-- END generated:first_run -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-The training loss falls every epoch, but the validation PR-AUC rises only for the first ten or so
-epochs and then slides back down, while the validation loss climbs. After that point the network is
-memorising the fit part rather than learning patterns that hold for new orders. With 4,289 parameters and
-only 501 cancelled orders to learn from, it has room to do that. Training for the full 60 epochs would
-therefore keep a worse network than the one it had early on, which is what early stopping, in section 4,
-prevents.
+The training loss falls in almost every epoch (it rises slightly in only 3 of the 60), but the
+validation PR-AUC rises only for about ten epochs and then gets worse. After that point the network
+is memorising the training orders instead of learning patterns. Training for all 60 epochs would
+give a worse network, which is why we use early stopping.
 
 ## 4. Scheduler and early stopping
 
@@ -164,16 +162,13 @@ epoch, so it is the rate used during that epoch.
 | 19 | 0.8383 | 1.0586 | 0.3061 | 0.0005 | **early stopping: 8 epochs without a better PR-AUC** |
 <!-- END generated:epochs -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-The validation PR-AUC peaks at epoch 11 (0.313). None of epochs 12 to 15 beats it, so the scheduler
-halves the learning rate from epoch 16. The smaller steps bring epoch 16 close (0.311) but not above
-the best. After 8 epochs in a row without a better score (12 to 19), early stopping ends training at
-epoch 19, and the network keeps epoch 11's weights. All three schedulers in section 4.1 give the same
-best epoch and almost the same score, because the peak comes before any of them has lowered the rate
-much. On this data, early stopping does the useful work: it keeps the network from the decline seen in
-section 3.2 and stops after 19 epochs instead of 60. The scheduler only changes what happens after the
-peak.
+The validation PR-AUC was best at epoch 11 (0.313). After four epochs without improvement, the
+scheduler halved the learning rate from epoch 16, but the smaller steps did not beat the best score.
+After 8 epochs in a row without improvement, early stopping ended training at epoch 19 and kept the
+weights from epoch 11. So early stopping did the useful work, and the scheduler only changed what
+happened after the peak.
 
 ### 4.3 The saved weights
 
@@ -240,16 +235,12 @@ here by the script.
 | Random forest, class weights (best tree of Stage 2, D11) | Training set, 9,568 orders | 0.51 | 0.3030 | 0.5732 | 0.2163 | 5,405.5184 | 90 of 157 | 326 |
 <!-- END generated:test_comparison -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-The logistic regression is ahead of the network on all four measures: PR-AUC (0.347 against 0.329),
-recall (0.52 against 0.47), precision (0.26 against 0.24) and cost (INR 5,211 against INR 5,656 per 1,000
-orders, INR 445 less). The forest catches the most cancellations (90 of 157), but it needs 326 wrong flags
-to do so, so it costs more than the logistic regression too. The network is between the two on PR-AUC
-and the most expensive of the three. Two cautions about the size of the gaps: only 157 test orders were
-cancelled, and in Stage 2 the cross-validated PR-AUC moved by about 0.035 from one fold to the next. The
-network also learned from 20 percent fewer orders, because it needed a validation set of its own. Even
-so, every gap points the same way, and nothing here shows the network doing better.
+Logistic regression beats the network on all four measures: PR-AUC (0.347 against 0.329), recall
+(0.52 against 0.46), precision (0.26 against 0.24) and cost (INR 5,211 against INR 5,656 per 1,000
+orders). The gaps are small and only 157 test orders were cancelled, but every gap points the same
+way.
 
 ### 5.3 What each model takes to run
 
@@ -271,7 +262,7 @@ Serve the logistic regression.
 We tested the models on the same 2,392 test orders. The logistic regression did better than the neural network on all four measures:
 
 * PR-AUC: 0.347 vs 0.329
-* Recall: 0.52 vs 0.47
+* Recall: 0.52 vs 0.46
 * Precision: 0.26 vs 0.24
 * Cost: INR 5,211 vs INR 5,656 per 1,000 orders
 

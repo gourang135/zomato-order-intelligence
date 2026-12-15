@@ -334,7 +334,7 @@ committed, so nothing has to be trained first.
    ```
 
 3. Start the API. After step 2, the first start also downloads the assistant's models (about 1.1 GB), so it can
-   take several minutes. Later starts take a few seconds:
+   take several minutes. Later starts take less than half a minute:
 
    ```bash
    PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8000

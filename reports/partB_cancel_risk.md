@@ -54,13 +54,12 @@ precision-recall AUC equals the positive rate: that is the score to beat.
 Imaginary model on the test set: it catches all 157 cancelled orders and wrongly flags 10% of the 2,235 completed ones. ROC-AUC: at least 0.90. False flags: 224. Precision: 157 / (157 + 224) = 0.41, so 59% of its flags are wrong.
 <!-- END generated:roc_example -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-Accuracy rewards ignoring the rare class: a model that never flags an order is right 93.4 percent
-of the time, yet it catches none of the 157 cancelled test orders. ROC-AUC measures false flags
-against the large group of completed orders, so 224 false flags look like a small 10 percent,
-whereas the precision-recall AUC measures them against the cancellations caught, so it drops when
-most flags are wrong.
+Accuracy is misleading because a model that never flags any order is still right 93.4% of the time,
+yet it catches none of the 157 cancellations. ROC-AUC compares wrong flags with the large number of
+completed orders, so 224 wrong flags look like only 10%, while PR-AUC compares them with the
+cancellations caught, so it shows clearly when most flags are wrong.
 
 ## 2. Leakage audit
 
@@ -90,14 +89,13 @@ they are known, not because of these scores.
 | Leak-free feature set | 0.8125 | 0.3467 |
 <!-- END generated:leakage_demo -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-With both leaky columns the model scores a test ROC-AUC of 0.998, which is too good to be true.
-`refund_issued` causes almost all of it: a refund is issued because an order was cancelled, so the
-column is close to a copy of the answer. `delivery_time_min` adds very little (0.8147 against 0.8125),
-but it is only known once the food has arrived, so it is removed for the same reason. When the risk
-is checked neither value exists, so a model trained on them would look excellent in testing and fail
-in use. Without them the ROC-AUC is 0.8125: lower, but it is an honest score.
+Both columns must be removed because neither is known when we check the risk. Most refunds come from
+a cancellation: all 626 cancelled training orders were refunded, but only 99 completed ones (1.1%).
+So `refund_issued` almost gives away the answer. `delivery_time_min` is only known once the food has
+arrived. With them the test ROC-AUC is 0.998, which is too good to be true. Without them it is
+0.8125: lower, but honest.
 
 ### 2.2 Leakage register
 
@@ -259,18 +257,13 @@ default model:
 | 108498 | highest risk | 1 | 0.8552 | 1 | 0.9904 | 1 |
 <!-- END generated:lr_five_orders -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-The default model is very cautious. It flags only 27 of the 2,392 test orders; 18 of those flags are
-right (precision 0.67), but it misses 139 of the 157 cancellations (recall 0.11). Its probabilities
-are realistic (6.7 percent on average, against a true rate of 6.6 percent), so very few orders ever
-pass 0.5. With class weights the model catches 115 cancellations (recall 0.73), but 560 of its 675
-flags are wrong (precision 0.17). The PR-AUC hardly changes (0.347 and 0.350), which means both
-models rank the orders almost equally well: the weights mostly push every probability up (37.2
-percent on average), which has much the same effect as lowering the threshold. The class also hides
-how sure the model is: the default model gives orders 103055 and 108498 the same class, 1, with
-probabilities of 0.52 and 0.86, and only the second was really cancelled. Section 6 replaces 0.5 with
-a threshold based on cost.
+A class is only a yes or no (1 or 0), but a probability shows how sure the model is. For example,
+orders 103055 and 108498 both get class 1, but their probabilities are 0.52 and 0.86, and only the
+second was really cancelled. With class weights the model catches many more cancellations (115
+instead of 18, recall 0.73). But it also makes many more wrong flags: 560 of its 675 flags are wrong
+(precision 0.17).
 
 ## 4. Five approaches compared
 
@@ -303,18 +296,13 @@ was trained on: a value far above the PR-AUC column means that the model memoris
 Chosen: **(a) Logistic regression**, with the highest mean CV PR-AUC (0.2938). Second: (b) Logistic regression, class weights (0.2873). The gap of 0.0065 is smaller than one fold standard deviation (0.0347), so this is a near-tie.
 <!-- END generated:approaches -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-Plain logistic regression has the highest mean PR-AUC, so it is chosen, as the stated criterion
-requires. But it is a near-tie: the three logistic regressions score between 0.284 and 0.294, and the
-gaps between them are smaller than the 0.035 by which the score moves from fold to fold, so another
-set of folds could change their order. Correcting the imbalance with class weights or SMOTE did not
-help. It raises recall at the 0.5 threshold (from 0.07 to about 0.69) by flagging many more orders,
-but it does not rank the orders better, and the threshold is set by cost in section 6 anyway. The
-random forest is a little behind (0.255). XGBoost is clearly last. With its default settings it scores
-1.000 on the orders it was trained on and 0.177 on held-out orders, so it memorises the training
-orders instead of learning patterns that hold for new ones. It was not tuned here; a smaller,
-slower-learning XGBoost might do better.
+Plain logistic regression has the highest mean PR-AUC, so we choose it, as our rule says. But it is
+a near-tie: the three logistic regressions score between 0.284 and 0.294, and the gaps are smaller
+than the 0.035 that the score moves between folds. Class weights and SMOTE did not help, the random
+forest is a bit behind (0.254), and XGBoost is last (0.177) because it memorises the training
+orders.
 
 ### 4.2 SMOTE runs only on the training folds
 
@@ -377,14 +365,12 @@ than option B.
 | Pruned | 4 | 14 | 0.2033 | 0.2071 | -0.0038 |
 <!-- END generated:tree_scores -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-With no limit, the tree grows to 752 leaves and scores a perfect 1.000 on the training set, but only
-0.081 on the test set, barely above the no-skill score of 0.066: it memorised the training orders.
-The pruned tree has 14 leaves and scores 0.203 and 0.207, so the gap between training and test falls
-from 0.919 to almost nothing (the test score is even slightly higher, by chance). Giving up the
-perfect training score makes the tree 2.6 times better on new orders. It is still well below
-logistic regression (0.347 on the test set, section 3.2), so it is used to explain, not to predict.
+The unlimited tree has 752 leaves and a perfect PR-AUC of 1.000 on the training set, but only 0.081
+on the test set, so it memorised the training orders. The pruned tree has 14 leaves and scores 0.203
+on training and 0.207 on test. So the gap between training and test falls from 0.919 to almost zero,
+and the tree becomes 2.6 times better on new orders.
 
 ### 5.3 Gini impurity of the root
 
@@ -442,15 +428,13 @@ or mode.
 |   |   |   |   -> 108 orders, 41.7% cancelled
 ```
 <!-- END generated:tree_rules -->
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-The tree asks about distance first, then about cash on delivery, the rider's load and the value of
-the order; each of them raises the risk. In the safest group (8.27 km or less, not cash on delivery,
-up to INR 1,073, a rider with at most 2 orders) 1.7 percent of the orders were cancelled. In the
-riskiest (more than 8.27 km, a rider with 3 orders or more, above INR 580, ordered at 15:00 or later)
-it was 41.7 percent. That last condition is `hour_cos > -0.79` in the rules: it separates orders
-placed from 15:00 onwards from those placed between 10:00 and 14:59. It rests on only 161 orders, so
-it may be chance.
+The tree splits first on distance, then on cash on delivery, the rider's load and the order value.
+The safest group (8.27 km or less, not cash, up to INR 1,073, a rider with at most 2 orders) has
+1.7% cancellations. The riskiest group (more than 8.27 km, a rider with 3 or more orders, above INR
+580, ordered from 15:00) has 41.7% cancellations among its 108 orders. Only its last split, on the
+time of day, may be chance.
 
 ## 6. Threshold by business cost
 
@@ -507,16 +491,12 @@ The chosen threshold is saved in `models/cancel_threshold.json`.
 Per 1,000 test orders, the chosen threshold costs INR 1,819 (25.9%) less than 0.5, and INR 2,665 (33.8%) less than never flagging.
 <!-- END generated:threshold_test -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-The best threshold, 0.13, is far below 0.5 because one missed cancellation costs as much as eight
-wrong flags, so it pays to flag an order even when a cancellation is unlikely. On the test set the
-model then flags 313 of 2,392 orders and catches 82 of the 157 cancellations (recall 0.52, against
-0.11 at 0.5). Only about one flag in four is right (precision 0.26), but the cost falls from INR 7,030
-to INR 5,211 per 1,000 orders, 25.9 percent less. The exact value is not critical: on the training set,
-thresholds of 0.10 and 0.15 cost only about 3 percent more than the best. The saving is probably
-overstated, because the cost formula treats a correct flag as free: in practice that order also needs
-an INR 15 call, and a call will not always save the INR 120.
+One missed cancellation costs as much as eight wrong flags, so it pays to flag an order even when
+the risk is low. That is why the best threshold is 0.13 and not 0.5. At 0.13 the cost falls from INR
+7,030 to INR 5,211 per 1,000 orders, 25.9% less. The real saving is probably a bit smaller, because
+the cost formula treats a correct flag as free.
 
 ## 7. Explanation with SHAP
 
@@ -580,24 +560,17 @@ test orders, explained for the model that is actually used:
 | 5 | promo_used | 0.2940 | lower risk |
 <!-- END generated:shap_chosen -->
 
-**Analysis (draft, to rewrite in your own words)**
-
-For the operations manager:
+**Analysis**
 
 - **Order 106784 (highest risk):** call this customer before the rider leaves, because it is a long
-  trip (10.8 km), paid in cash, with a rider who already has four orders, and all three raise the
-  risk.
-- **Order 108751 (median risk):** no call is needed, because it is a cheap order (INR 302) and a short
-  trip (2.5 km), so a cancellation is unlikely.
+  trip (10.8 km), paid in cash, and the rider already has four orders.
+- **Order 108751 (median risk):** no call is needed, because it is a cheap order (INR 302) on a
+  short trip (2.5 km).
 - **Order 101125 (lowest risk):** send the rider without calling, because it is a very cheap order
   (INR 118), a short trip (2 km) and not paid in cash.
 
-Two cautions. First, this XGBoost memorised much of the training set (section 4), so not every
-contribution is a real pattern. Its four most important features are also the top four of the chosen
-model (section 7.3), so they can be trusted more than `avg_prep_min`, or than the time-of-day
-contribution to order 108751. Second, `scale_pos_weight` inflates XGBoost's probabilities (order 106784
-gets 0.998, but 0.779 from the chosen model), so the threshold of 0.13 must be used only with the
-chosen model.
+One caution: these explanations come from an XGBoost model that memorised part of the training set,
+so only the reasons it shares with the chosen model should be trusted.
 
 ## 8. The saved model
 

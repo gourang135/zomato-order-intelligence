@@ -49,16 +49,12 @@ experiment log, the random-forest comparison and the XGBoost early stopping.
 | ETA validation split (20%) | 1,914 | 54.07 |
 <!-- END generated:validation_split -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-A delivery time the customer can trust is one that is rarely far off. RMSE squares each error
-before averaging, so one 20-minute miss weighs as much as sixteen 5-minute misses: it punishes
-exactly the large misses that break trust, and it is in minutes, so it reads directly. The
-baseline knows nothing about the order and always says 53.92 minutes; its test RMSE is almost
-the same as the spread (standard deviation) of delivery times, because predicting the mean
-leaves all of that spread as error. Any useful model must beat it by a wide margin, so the bar
-is set at a 30 percent cut. All training orders are used, including the 626 that were later
-cancelled: when the estimate is shown, nobody knows yet which orders will be cancelled.
+We use RMSE because it squares each error, so big mistakes count much more than small ones. A
+customer stops trusting the estimate when it is far off, so the big misses matter most. RMSE is also
+in minutes, so it is easy to read. The baseline gives every order the same time, the average of
+53.92 minutes. Our model must be at least 30% better than this baseline.
 
 ## 2. Features and leakage register
 
@@ -236,20 +232,12 @@ part, scored on the ETA validation split.
 | R009 | KNeighborsRegressor (k = 15) | 7.505 | 0.194 | 7.391 |
 <!-- END generated:task3_summary -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-Linear regression cuts the CV RMSE from 14.56 minutes (the training mean) to 5.99, already far
-past the 30 percent target. Its largest coefficients agree with Part A, where distance and
-weather were the strongest drivers of delivery time: heavy rain adds about 14
-minutes compared with clear weather, rain about 6, and each kilometre about 4.2 minutes, other
-features held fixed. k-nearest neighbours does worse (7.51 at k = 15). The CV RMSE falls
-quickly from k = 3 (8.31), where a prediction averages only three neighbours and follows their
-noise, flattens around k = 13 to 19, then rises slowly as the neighbourhoods get too wide. A
-likely reason KNN trails: it treats every scaled column as equally important when it measures
-distance, so features with almost no effect (cuisine, city, payment mode) push genuinely similar orders apart, while the
-linear model simply gives those features coefficients near zero. The relationship is also close
-to a straight line in distance, which is the shape linear regression assumes. The CV and
-validation RMSE agree within about 0.25 minutes for every model, so the scores are stable.
+Linear regression is the better model: its CV RMSE is 5.99 minutes, against 7.50 for k-nearest
+neighbours (k = 15). Compared with clear weather, heavy rain adds about 14 minutes and rain about 6
+minutes. Each extra kilometre adds about 4.2 minutes. KNN does worse because it treats every column
+as equally important, even columns with almost no effect, like cuisine or city.
 
 ## 4. Regularisation: Ridge, Lasso and ElasticNet
 
@@ -343,36 +331,15 @@ Lasso sets **5 of 29** coefficients exactly to zero.
 | distance_band = 10 km and over | -0.453 | -0.413 | 0.000 | no different from the baseline distance_band = under 2 km, other features fixed |
 <!-- END generated:lasso_zeros -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-Regularisation barely changes the error here. Ridge's CV RMSE is flat at 5.994 minutes for every
-alpha from 0.01 to 3.16, the same as plain linear regression, and only gets worse as the penalty
-grows (9.37 at alpha = 10,000). Lasso's best setting (alpha = 0.01) is 5.992, better than linear
-regression by 0.003 minutes, far less than the 0.15-minute spread between folds. ElasticNet's best
-mix is its most Lasso-like one (l1_ratio = 0.95; a ratio of 1 would be Lasso itself, already
-searched). The reason is the size of the data: 9,568 orders to estimate 29 coefficients leaves
-little noise for a penalty to remove, so linear regression is not overfitting and a penalty can
-only add bias.
-
-Lasso's value here is what it removes. At its chosen strength it sets 5 of the 29 coefficients
-exactly to zero: Mumbai and Pune are no different from Bengaluru, cash on delivery and wallet are
-no different from card, and the "10 km and over" band is no different from "under 2 km" once
-`distance_km` is in the model (the straight line in distance already covers long trips). As alpha
-grows, more coefficients go to zero: 14 at 0.03, 22 at 0.1, 28 of 29 at 10. Ridge never sets a
-coefficient to exactly zero, at any of its 13 strengths.
-
-Why Lasso can and Ridge cannot: Lasso's penalty is alpha × |coefficient|, which pulls a
-coefficient towards zero with the same force however small it already is. If a feature improves
-the fit by less than that constant pull, the best value is exactly zero. Ridge's penalty is
-alpha × coefficient², whose pull is proportional to the coefficient itself: it fades as the
-coefficient approaches zero, so keeping a tiny non-zero value always costs almost nothing, and
-Ridge shrinks coefficients without ever reaching zero.
-
-One side effect: Lasso raises the coefficient of `distance_x_rain` from 0.02 to 0.11 while
-shrinking the two rain dummies slightly (heavy rain from 14.00 to 13.68). The interaction is
-non-zero only on rainy orders, so it can carry part of the rain effect. The penalty treats every
-coefficient alike, but the numeric features are scaled while the dummies stay 0/1, which is a
-likely reason the shift goes that way.
+A penalty does not really help here. Ridge and Lasso get almost the same error as plain linear
+regression (5.994 and 5.992 minutes), because 9,568 orders are enough to fit 29 coefficients without
+overfitting. Lasso sets 5 coefficients exactly to zero: Mumbai, Pune, cash on delivery, wallet and
+the "10 km and over" band. A zero means that group is no different from the comparison group
+(Bengaluru, card, under 2 km). Lasso can do this because its penalty pulls with the same force even
+when a coefficient is already small, so a weak feature is pushed all the way to zero. Ridge's pull
+gets weaker as the coefficient gets smaller, so it shrinks coefficients but never reaches zero.
 
 ## 5. Tree ensembles: random forest and XGBoost
 
@@ -439,26 +406,13 @@ Features in only one top five, ranked by both methods (34 columns in all):
 | weather = clear | 7 | 0.0159 | 5 | 0.3499 |
 <!-- END generated:importances -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-The forest's out-of-bag R-squared (0.808) is within 0.005 of its R-squared on the ETA validation
-split (0.804): the out-of-bag orders behave like genuinely unseen orders, so the forest's
-built-in estimate can be trusted. Neither ensemble beats linear regression yet. The forest's
-CV RMSE is 6.37 minutes and XGBoost's 6.10 (138 trees, the best iteration found by early
-stopping), against 5.99 for linear regression. Delivery time grows almost in a straight line with
-distance, which a linear model captures exactly and a tree can only approximate with steps;
-fully grown trees also fit some noise. Tuning in section 6 tests whether that gap closes.
-
-Both importance methods agree on the top four: distance dominates (63 percent of the impurity
-decrease; shuffling it raises the validation RMSE by 9.6 minutes), then the restaurant's average
-preparation time, `distance_x_rain` and the peak-hour flag. `distance_x_rain` ranks third for the
-forest although its linear coefficient was almost zero: it is 0 in clear weather and positive in
-rain, so a tree can use it as a rain signal, while the linear model already had the weather
-dummies for that. They disagree at rank five. `order_value_inr` is fifth by impurity but 28th of
-34 by permutation, and shuffling it does not hurt at all (−0.004 minutes). Impurity importance is
-measured on the training data while the trees are grown, and a continuous column with many
-distinct values (1,841) offers many split points that deep trees use to fit noise; permutation
-importance is measured on held-out orders, so it gives no credit for that.
+Yes, we can trust the forest's own score: its out-of-bag R-squared is 0.808 and its validation
+R-squared is 0.804, almost the same. Both importance methods put distance first, but they disagree
+at rank five. `order_value_inr` is fifth by impurity but only 28th of 34 by permutation. Impurity is
+measured on the training data, where a column with many different values gives many chances to split
+on noise, while permutation is measured on new orders, so it gives no credit for that.
 
 ## 6. Tuning, experiment log and the final model
 
@@ -572,27 +526,13 @@ figures are those of the `FINAL` row of the experiment log.
 | Target met | yes |
 <!-- END generated:final_result -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-Tuning helped the tree models but did not change the ranking. The random forest improved from
-6.37 minutes (default settings) to 6.24 with leaves of at least 10 orders and 66 percent of the
-features tried at each split: both settings stop the trees from following noise, while leaves of
-30 orders were too coarse (6.37 to 6.53). XGBoost's best random setting (6.09: shallow trees of
-depth 4, a low learning rate of 0.017 and 563 trees) matched the early-stopped model of section 5
-(6.10). Deep trees with high learning rates did worst, and so did too few trees with a very low
-learning rate (7.46 for 191 trees at 0.011), which stops learning too early.
-
-The one-standard-error rule settled the choice. The lowest CV RMSE of all 125 candidate runs is
-Lasso's 5.9917 minutes; one standard error is 0.069, so every run up to 6.061 counts as equally
-good. Only linear-family runs (39 of them) fall under that line; the best tree model, at 6.09, is
-outside it. The simplest family under the line is plain linear regression (5.9943), which is
-therefore the final model: 0.003 minutes behind Lasso, with no penalty to tune and a coefficient
-in minutes for every feature.
-
-Refitted on the whole training set and scored once on the test set, it reaches an RMSE of 6.12
-minutes, an MAE of 4.65 and an R-squared of 0.83. That is 58.5 percent below the baseline's 14.75
-minutes, so the 30 percent target (at most 10.33 minutes) is met by a wide margin. The test RMSE
-is close to the CV (5.99) and validation (6.02) figures, so the model generalises as expected.
+Tuning made the tree models a little better (random forest from 6.37 to 6.24 minutes, XGBoost 6.09),
+but linear regression was still better. With the one-standard-error rule, every run within 0.069 of
+the best score (Lasso, 5.9917) counts as equally good. Only linear models are inside that line, and
+plain linear regression is the simplest, so it is the final model. On the test set its RMSE is 6.12
+minutes, 58.5% below the baseline.
 
 ## 7. Errors of the final model on the test set
 
@@ -656,39 +596,19 @@ The pipeline fills a missing distance with the training median, 3.56 km.
 | Brown-Forsythe p-value | 2.33e-05 |
 <!-- END generated:spread_test -->
 
-**Analysis (draft, to rewrite in your own words)**
+**Analysis**
 
-Overall the estimate is unbiased: the mean residual is 0.02 minutes, so the model is neither
-late nor early on average, and its whole RMSE (6.12 minutes) is spread around the right centre.
-In customer terms, a typical estimate is off by 4.7 minutes (MAE); 62.8 percent of orders arrive
-within 5 minutes of the time shown; 4.5 percent, about 1 in 22, arrive more than 10 minutes
-later than promised, and 4.0 percent more than 10 minutes earlier. A window of 10 minutes either
-side of the estimate would contain 91.5 percent of orders.
+A typical estimate is off by 4.7 minutes, and 62.8% of orders arrive within 5 minutes of the time
+shown. The error spread does grow with distance: the residual standard deviation rises from 5.01
+minutes for short trips to 6.19 for long ones (Brown-Forsythe test, p = 2.3e-05). So the app should
+show a time window that gets wider for longer trips, not one fixed margin. Pune's RMSE is a bit
+higher (6.70, against 5.87 to 6.11 for the other cities), but the data generator gives the cities no
+effect on delivery time, so this gap is just chance.
 
-Four cities sit close together, between 5.87 and 6.11 minutes. Pune is worse at 6.71, with a
-wider spread (6.70) and a slight early bias: its orders arrive 0.37 minutes sooner than estimated
-on average. With about 470 orders per city a city's RMSE moves by roughly 0.2 minutes by chance,
-so Pune's gap is probably real, but nothing in this table explains it; it is worth checking
-before the estimate is trusted there.
-
-The error spread widens with distance: the residual standard deviation rises from 5.01 minutes
-for short trips to 5.37 for medium and 6.19 for long ones, and the Brown-Forsythe test rejects
-equal spread across the three bands (p = 2.3e-05). Relative to the trip, though, the error
-shrinks, from 12.0 percent of the mean delivery time on short trips to 9.0 percent on long ones.
-The weak spot is the 91 orders with no distance (3.8 percent of the test set): their RMSE is 14.30
-minutes, almost the baseline's 14.75, because the pipeline fills their distance with the training
-median (3.56 km) and the model loses its strongest feature. For those customers the estimate is
-little better than showing everyone the average. The business translation: make sure the
-distance is always available at checkout (it follows from the restaurant and delivery addresses),
-show a wider window or no precise time when it is missing, and let the window widen with
-distance rather than using one fixed margin for every order.
-
-**Limitations.** These figures come from one random test split drawn from the same period and
-cities as the training data, so they do not show how the model holds up when restaurants,
-seasons or traffic change after deployment. The model also cannot see kitchen delays or how busy
-the rider is (decision D3 leaves out `prep_time_min` and `rider_load`), which is part of the
-remaining 6-minute error, and a single error figure understates the uncertainty of long trips,
-whose spread is larger.
+**Limitations.** The least reliable group is the 91 orders with no distance: their RMSE is 14.30
+minutes, almost the same as the baseline (14.75), so for them we should show a wide window or no
+exact time. Also, the test data come from the same period and cities as the training data, so we do
+not know how the model holds up when restaurants, seasons or traffic change.
 
 ## 8. The saved model
 
