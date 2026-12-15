@@ -1083,3 +1083,30 @@ Result:
 - The container, running as `appuser`, wrote one log line per prediction to `/app/logs/predictions.jsonl`.
   `docker run --rm` deletes that file together with the container. In a second run with
   `-v <folder>:/app/logs` the line was still in the folder after the container was gone.
+
+## 2026-12-15: Part E task 6, responsible AI
+
+Each script was run twice from the repository root with `PYTHONPATH=.`; both runs printed the same output and
+left the same files. The last line of each:
+
+```text
+$ python scripts/partE_fairness.py
+FINAL: test set at threshold 0.13: demographic parity difference 0.0657, equal-opportunity difference 0.1964, selection ratio 0.6034 (below 0.80)
+
+$ python scripts/partE_privacy.py
+FINAL: 8 files, 38 columns or keys, all classified: 7 direct identifiers, 14 quasi-identifiers, 17 non-identifying
+
+$ python scripts/partE_oversight.py
+FINAL: per 1,000 orders, if a message prevents half of the cancellations: training set (out of fold) 867.3 no action, 87.8 message, 44.9 call, INR 5,244; test set 869.1 no action, 78.2 message, 52.7 call, INR 4,948
+
+$ python scripts/partE_model_cards.py
+FINAL: test set: ETA RMSE 6.12 min, 91.5% at most 10 min off; cancellation PR-AUC 0.3467, recall 52.2%, precision 26.2% at threshold 0.13
+```
+
+Checks made separately, outside the scripts:
+
+- **Privacy.** The shares of orders with exactly one match were computed a second time without pandas: the
+  same values. With `text` removed from the classes of `tickets.csv`, or with an invented column `phone` added,
+  the script stopped and named the difference.
+- **Human oversight.** The three options were computed a second time from out-of-fold predictions instead of
+  the sweep file, and the policy on the test set from the predictions of the saved pipeline: the same values.

@@ -4,8 +4,9 @@ The models of Parts B and D wrapped in a service that behaves exactly like the o
 release gates, monitoring, drift detection and a review of the risks. Section 1.3 is produced by
 `scripts/partE_guard_chain.py`; the checks of section 1.4 are run by `tests/api_checks.py`;
 section 3 is produced by `mlops/pipeline_gates.py`, section 4.1 by
-`scripts/partE_confidence.py`, the figures of section 4.3 by `scripts/partE_monitoring.py`, and
-section 5 by `mlops/drift.py`.
+`scripts/partE_confidence.py`, the figures of section 4.3 by `scripts/partE_monitoring.py`, section 5
+by `mlops/drift.py`, section 6.1 by `scripts/partE_fairness.py`, section 6.2 by
+`scripts/partE_privacy.py`, and section 6.3 by `scripts/partE_oversight.py`.
 
 > Each table is written by a script between hidden `BEGIN generated` and `END generated` markers. To
 > change a number, re-run the script rather than editing the table. Everything outside the markers is
@@ -376,3 +377,265 @@ for a data error, such as metres sent as kilometres, which we fix instead of ret
 there is none do we retrain that model on recent orders. The new model goes live only if it passes the
 release gates and makes smaller errors than the old one on the newest orders, and an input with a PSI
 between 0.1 and 0.2 only goes on a watch list.
+
+## 6. Responsible AI (task 6)
+
+### 6.1 Fairness: does the cancellation flag treat the cities alike?
+
+The released model with its threshold of 0.13 on the test set. The selection rate is the share of a city's
+orders that are flagged, the true-positive rate (TPR) the share of its cancellations that are flagged, the
+false-positive rate the share of its completed orders that are flagged, and the precision the share of its
+flags that were right.
+
+<!-- BEGIN generated:fairness_by_city -->
+| City | Orders | Cancelled | Selection rate | True-positive rate | 95% interval of the TPR | False-positive rate | Precision | Cancellation rate, test | Cancellation rate, training |
+|---|---|---|---|---|---|---|---|---|---|
+| Bengaluru | 518 | 33 | 0.1274 | 0.4242 (14 of 33) | 0.27 to 0.59 | 0.1072 | 0.2121 | 6.4% | 6.6% |
+| Delhi | 450 | 25 | 0.1000 | 0.4800 (12 of 25) | 0.30 to 0.67 | 0.0776 | 0.2667 | 5.6% | 5.7% |
+| Hyderabad | 426 | 29 | 0.1408 | 0.6207 (18 of 29) | 0.44 to 0.77 | 0.1058 | 0.3000 | 6.8% | 6.2% |
+| Mumbai | 525 | 29 | 0.1657 | 0.6207 (18 of 29) | 0.44 to 0.77 | 0.1391 | 0.2069 | 5.5% | 7.9% |
+| Pune | 473 | 41 | 0.1163 | 0.4878 (20 of 41) | 0.34 to 0.64 | 0.0810 | 0.3636 | 8.7% | 6.1% |
+<!-- END generated:fairness_by_city -->
+
+<!-- BEGIN generated:fairness_measures -->
+| Measure | Meaning | Value | Cities or verdict |
+|---|---|---|---|
+| Demographic parity difference | highest minus lowest selection rate | 0.0657 | Mumbai 0.1657, Delhi 0.1000 |
+| Equal-opportunity difference | highest minus lowest true-positive rate | 0.1964 | Hyderabad and Mumbai 0.6207, Bengaluru 0.4242 |
+| Selection ratio | lowest divided by highest selection rate | 0.6034 | flagged (below 0.80) |
+<!-- END generated:fairness_measures -->
+
+**Analysis (draft, to rewrite in your own words).** The selection ratio of 0.60 is below 0.80, so the flag does
+not treat the cities alike: orders in Mumbai are flagged most often (16.6%) and orders in Delhi least
+(10.0%). Mumbai had the highest cancellation rate in training (7.9%) but the lowest in the test set (5.5%),
+so its customers get the most needless flags: 13.9% of its completed orders, against 7.8% in Delhi. The gap
+in the true-positive rate (0.42 to 0.62) looks larger but is much less certain: a city has only 25 to 41
+cancellations, so one more caught cancellation moves its rate by 2 to 4 points, and the 95% intervals
+overlap widely. The data show a gap in how often customers are flagged, but no reliable evidence that
+cancellations are caught better in one city than in another.
+
+**Three possible mitigations (decision D22)**, compared with the released model on out-of-fold predictions
+of the training set, so that the test set plays no part in the choice:
+
+<!-- BEGIN generated:fairness_mitigations -->
+| Option | Selection ratio | Demographic parity difference | Equal-opportunity difference | Orders flagged | Cancellations caught | Cost per 1,000 orders (INR) |
+|---|---|---|---|---|---|---|
+| Released model | 0.6809 | 0.0536 | 0.0939 | 1,270 | 50.6% | 5,369 |
+| A. Train without city | 0.8401 | 0.0231 | 0.0317 | 1,260 | 49.7% | 5,438 |
+| B. A threshold per city, same share of orders flagged | 0.9964 | 0.0005 | 0.0314 | 1,273 | 49.4% | 5,487 |
+| C. A threshold per city, same share of cancellations caught | 0.8611 | 0.0215 | 0.0046 | 1,357 | 50.8% | 5,492 |
+<!-- END generated:fairness_mitigations -->
+
+**Proposed mitigation and its trade-off (D22).** I chose option A, training the model without city,
+because it raises the selection ratio from 0.68 to 0.84 on unseen training orders, above the 0.80 limit,
+and judges every order by the same rule. It costs INR 69 more per 1,000 orders and catches slightly
+fewer cancellations (49.7% against 50.6%), and if one city really does cancel more, the model will no
+longer see it. I did not choose B because two orders with the same risk could be treated differently
+only because of their city, or C because it costs the most (INR 123 more) and its thresholds rest on few
+cancellations per city.
+
+### 6.2 Privacy: which columns could tell who a customer is?
+
+`data/generate_data.py` writes six CSV files and two JSON files. Each column or key gets one of three
+classes:
+
+- **Direct identifier:** one value is enough to find one account, order or support request, and so one
+  person. Free text written by customers is here too, because it can contain a name or a phone number.
+- **Quasi-identifier:** one value does not point to one person, but it describes the customer or the order,
+  someone outside the company could know it, and several of them together can single out one person.
+- **Non-identifying:** it describes a business, a policy or the delivery work, or it is an outcome that
+  outsiders do not see.
+
+The same column can have a different class in another file: `restaurant_id` describes a business in
+`restaurants.csv`, but shows where a customer ordered in `orders.csv`.
+
+<!-- BEGIN generated:privacy_classes -->
+| File | Column or key | Class | Why |
+|---|---|---|---|
+| orders.csv | order_id | Direct identifier | Points to one order, and so to the customer who placed it. |
+| orders.csv | customer_id | Direct identifier | Points to one customer account and links all its orders. |
+| orders.csv | restaurant_id | Quasi-identifier | Where the customer ordered; the restaurant and people nearby can know it. |
+| orders.csv | order_ts | Quasi-identifier | When the customer ordered, to the minute. |
+| orders.csv | city | Quasi-identifier | Where the customer lives; many people share it, but it narrows the search. |
+| orders.csv | items | Quasi-identifier | The size of the order, which the restaurant and the people at home can know. |
+| orders.csv | order_value_inr | Quasi-identifier | The amount also appears on a bank or wallet statement. |
+| orders.csv | distance_km | Quasi-identifier | With the restaurant, it puts the delivery address on a circle around it. |
+| orders.csv | prep_time_min | Non-identifying | About the kitchen, measured inside the company. |
+| orders.csv | rider_load | Non-identifying | About the rider's work at that moment; no rider is named or numbered. |
+| orders.csv | weather | Non-identifying | The same for everyone in the city at that time. |
+| orders.csv | payment_mode | Quasi-identifier | How the customer pays; people around the customer can know it. |
+| orders.csv | promo_used | Non-identifying | Yes or no, shared by thousands of orders and not visible to outsiders. |
+| orders.csv | delivery_time_min | Non-identifying | Measured inside the company; almost every value belongs to several orders. |
+| orders.csv | cancelled | Non-identifying | Yes or no: it does not tell who, but it is private once linked to a customer. |
+| orders.csv | refund_issued | Non-identifying | Yes or no: it does not tell who, but it is private once linked to a customer. |
+| customers.csv | customer_id | Direct identifier | Points to one customer account. |
+| customers.csv | city | Quasi-identifier | Where the customer lives. |
+| customers.csv | monthly_orders | Quasi-identifier | A habit of one customer; the four habits together are different for everyone. |
+| customers.csv | avg_order_value_inr | Quasi-identifier | A habit; most customers have a value that nobody else has. |
+| customers.csv | promo_share | Quasi-identifier | A habit; identifying only together with the others. |
+| customers.csv | late_night_share | Quasi-identifier | A habit that people at home can know. |
+| restaurants.csv | restaurant_id | Non-identifying | Points to a business, not to a person. |
+| restaurants.csv | cuisine | Non-identifying | Public information about a business. |
+| restaurants.csv | rating | Non-identifying | Public information about a business (an average, not one person's opinion). |
+| restaurants.csv | avg_prep_min | Non-identifying | About the kitchen of a business. |
+| restaurants.csv | price_tier | Non-identifying | Public information about a business. |
+| interactions.csv | user_id | Direct identifier | Points to one user account (a separate panel, not the customer_id). |
+| interactions.csv | restaurant_id | Quasi-identifier | The list of restaurants that one user rated is almost always unique. |
+| interactions.csv | rating | Quasi-identifier | One person's opinion; with the restaurant it can match a public review. |
+| tickets.csv | ticket_id | Direct identifier | Points to one support request, and so to the customer who wrote it. |
+| tickets.csv | text | Direct identifier | Free text: a customer can type a name, a phone number or an address. |
+| tickets.csv | category | Non-identifying | One of six topics. |
+| anomaly_truth.csv | order_id | Direct identifier | Points to one order, and so to the customer who placed it. |
+| help_center.json | doc_id | Non-identifying | The number of a company policy. |
+| help_center.json | text | Non-identifying | The text of a company policy, the same for every customer. |
+| golden_set.json | question | Non-identifying | Written for testing, not by a customer. A real one is classed as ticket text. |
+| golden_set.json | expected_doc_id | Non-identifying | The number of a company policy. |
+<!-- END generated:privacy_classes -->
+
+<!-- BEGIN generated:privacy_summary -->
+| File | Columns or keys | Direct identifier | Quasi-identifier | Non-identifying |
+|---|---|---|---|---|
+| orders.csv | 16 | 2 | 7 | 7 |
+| customers.csv | 6 | 1 | 5 | 0 |
+| restaurants.csv | 5 | 0 | 0 | 5 |
+| interactions.csv | 3 | 1 | 2 | 0 |
+| tickets.csv | 3 | 2 | 0 | 1 |
+| anomaly_truth.csv | 1 | 1 | 0 | 0 |
+| help_center.json | 2 | 0 | 0 | 2 |
+| golden_set.json | 2 | 0 | 0 | 2 |
+| All eight files | 38 | 7 | 14 | 17 |
+<!-- END generated:privacy_summary -->
+
+`train.csv`, `test.csv` and their imputed versions have the same 16 columns as `orders.csv`, with the same
+classes, plus `is_value_outlier`, which is non-identifying.
+
+How often does a little knowledge lead to exactly one order, customer or user? The orders are the 11,960
+cleaned orders of `train.csv` and `test.csv`.
+
+<!-- BEGIN generated:privacy_singling_out -->
+| Someone knows | Searched among | Exactly one match |
+|---|---|---|
+| the city and the day | 11,960 orders | 0.0% |
+| the city, the day, the number of items and the payment mode | 11,960 orders | 38.3% |
+| the restaurant and the day | 11,960 orders | 65.9% |
+| the restaurant, the day and the hour | 11,960 orders | 96.2% |
+| the minute of the order | 11,960 orders | 86.1% |
+| the four habits in customers.csv | 1,800 customers | 100.0% |
+| the restaurants that the user rated | 2,996 users | 99.7% |
+<!-- END generated:privacy_singling_out -->
+
+**Analysis (draft, to rewrite in your own words).** No file has a column for a name, an address or a phone
+number, but the data are still not anonymous. Someone who knows only the restaurant, the day and the hour
+of an order finds exactly one order in 96.2% of cases, and then also sees its value, the payment mode and
+whether it was cancelled. Removing `customer_id` would therefore not be enough, and neither would storing
+the day without the time, because 65.9% of the orders still have exactly one match, so access to the whole
+table must be limited. These shares come from a small data set of about 100 orders a day; on a platform
+with many more orders, fewer would have exactly one match.
+
+**Should the prediction log store identifiers? (decision D23)** *Pseudonymisation* replaces an identifier
+with a code, so that only someone who holds the key or the list of codes can find the person again, which
+means the data are still personal data. *Anonymisation* removes or changes the data until nobody, not even
+the company, can link them to a person again.
+
+Today a log line holds no identifier (section 4). If it stored a pseudonymised order id, the method would
+matter, because order ids are short numbers that anyone can try one by one:
+
+<!-- BEGIN generated:privacy_log -->
+| Order id stored as | Order ids found by trying every number below 1,000,000 |
+|---|---|
+| plain hash (SHA-256) | 11,960 of 11,960 |
+| hash with a secret key (HMAC-SHA-256) | 0 of 11,960 |
+<!-- END generated:privacy_log -->
+
+**Decision and reasons (D23).** I chose option A: the prediction log stores no order or customer id. The
+brief's task 4 says the log must never hold personal data, and codes for ids (options B and C) are still
+personal data, because whoever has the secret key can find the person again. B and C would also need the
+API to accept an order id and a secret key to be kept safe, and C would link all of one customer's
+predictions. What we give up is looking up the prediction for one order, for example after a complaint,
+but we can still measure accuracy by running the saved model on finished orders in the order table. Even
+without ids, the log is not fully anonymous: 86.1% of orders are the only one in their minute, so
+someone with the order table could often match a log line to an order.
+
+### 6.3 Human oversight: which orders get a message, and which get a call?
+
+The model only gives a risk; a policy decides what happens with it. Orders with a low risk get no action,
+orders with a middle risk get a message that asks the customer to confirm, and orders with a high risk get
+a call from a support agent. The policy needs two edges:
+
+- **From no action to a message: 0.13.** This is the threshold with the lowest cost in the Part B sweep
+  (INR 5,369 per 1,000 orders) and the one behind the API's `flag`. So every flagged order gets an action.
+- **From a message to a call: decision D24.** Three edges are compared below.
+
+Both edges use the cost sweep of Part B (`experiments/cancel_threshold_sweep.csv`, out-of-fold predictions of
+the training set). As in the sweep, a cancellation that happens costs INR 120, a call to a customer who
+would not have cancelled costs INR 15, and a call prevents the cancellation. Two assumptions are new: a
+message costs nothing, and it prevents only a share of the cancellations. The data do not say how large that
+share is, so three values are tried.
+
+<!-- BEGIN generated:oversight_options -->
+| Option | Call from a risk of | Messages per 1,000 orders | Calls per 1,000 orders | Calls where the order was really cancelled | Cancellations that get a call, of all |
+|---|---|---|---|---|---|
+| A | 0.20 | 64.7 | 68.0 | 31.5% | 32.7% |
+| B | 0.25 | 87.8 | 44.9 | 38.4% | 26.4% |
+| C | 0.33 | 106.9 | 25.8 | 50.2% | 19.8% |
+<!-- END generated:oversight_options -->
+
+The expected cost per 1,000 orders:
+
+<!-- BEGIN generated:oversight_costs -->
+| A message prevents | A (INR) | B (INR) | C (INR) | Cheapest call edge of the sweep |
+|---|---|---|---|---|
+| a quarter of the cancellations | 5,628 | 5,721 | 5,884 | 0.13 (INR 5,369) |
+| half of the cancellations | 5,277 | 5,244 | 5,279 | 0.25 (INR 5,244) |
+| three quarters of the cancellations | 4,926 | 4,767 | 4,673 | 0.33 (INR 4,673) |
+<!-- END generated:oversight_costs -->
+
+How much more each option costs than the cheapest of the three, also if messages prevent no cancellation or
+all of them:
+
+<!-- BEGIN generated:oversight_extra_costs -->
+| A message prevents | A (INR) | B (INR) | C (INR) |
+|---|---|---|---|
+| none of the cancellations | 0 | 218 | 510 |
+| a quarter of the cancellations | 0 | 92 | 256 |
+| half of the cancellations | 33 | 0 | 34 |
+| three quarters of the cancellations | 252 | 94 | 0 |
+| all of the cancellations | 506 | 223 | 0 |
+<!-- END generated:oversight_extra_costs -->
+
+**The policy (decision D24: option B).** The call edge is 0.25. The volumes are what we expect from the
+training set (out of fold), and the costs assume that a message prevents half of the cancellations. No band
+cancels an order automatically: the customer confirms or cancels, and in the high band an agent speaks with
+the customer.
+
+<!-- BEGIN generated:oversight_policy -->
+| Risk band | Action | Orders per 1,000 | Of these, cancelled | Cost per 1,000 orders (INR) | What the cost is |
+|---|---|---|---|---|---|
+| low (below 0.13) | no action | 867.3 | 32.3 (3.7%) | 3,875 | cancellations that are missed |
+| middle (0.13 to below 0.25) | confirmation message | 87.8 | 15.9 (18.1%) | 953 | cancellations that the message does not prevent |
+| high (0.25 or more) | call from a support agent | 44.9 | 17.2 (38.4%) | 415 | calls to customers who would not have cancelled |
+| all orders |  | 1,000.0 | 65.4 (6.5%) | 5,244 | without any action: 7,851 |
+<!-- END generated:oversight_policy -->
+
+The same policy on the test set, which had no part in choosing the edges:
+
+<!-- BEGIN generated:oversight_test -->
+| Risk band | Action | Orders per 1,000 | Of these, cancelled | Cost per 1,000 orders (INR) | What the cost is |
+|---|---|---|---|---|---|
+| low (below 0.13) | no action | 869.1 | 31.4 (3.6%) | 3,763 | cancellations that are missed |
+| middle (0.13 to below 0.25) | confirmation message | 78.2 | 12.1 (15.5%) | 727 | cancellations that the message does not prevent |
+| high (0.25 or more) | call from a support agent | 52.7 | 22.2 (42.1%) | 458 | calls to customers who would not have cancelled |
+| all orders |  | 1,000.0 | 65.6 (6.6%) | 4,948 | without any action: 7,876 |
+<!-- END generated:oversight_test -->
+
+### 6.4 Model cards, decisions and risk register
+
+- `docs/model_card_eta.md` and `docs/model_card_cancel_risk.md`: intended use, training data, metrics overall
+  and by segment, limitations and ethical considerations of each model. Their tables are written by
+  `scripts/partE_model_cards.py`.
+- `docs/decisions.md`: the decision records D1 to D24 (those of Part E are D20 to D24), and a short risk
+  register at the end.
+
+The segments of the cancellation card show a second group that is treated differently. Of the orders paid in
+cash on delivery, 33.6% are flagged, against 7.5% of those paid by UPI. Unlike the cities, these orders are
+really cancelled more often (13.1% against 5.1%), but 27.4% of the completed ones are flagged without need.

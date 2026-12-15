@@ -9,7 +9,7 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 > segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant:
 > triage, retrieval, grounded answers, guardrails, evaluation) is done. Part E (serving, MLOps,
 > monitoring and responsible AI) is in progress: tasks 1 (the API), 2 (packaging, Docker),
-> 3 (release gates), 4 (logging and metrics) and 5 (drift detection) are done.
+> 3 (release gates), 4 (logging and metrics), 5 (drift detection) and 6 (responsible AI) are done.
 
 ## Environment
 
@@ -62,6 +62,10 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 17. Part E, task 4: confidence values | `PYTHONPATH=. python scripts/partE_confidence.py` (a few seconds on CPU) | last line: `FINAL: ETA within 10 min for 92.4% of 8,993 complete training orders (out of fold); by distance: under 2 km 95.3%, 2-5 km 93.1%, 5-10 km 90.0%, 10 km and over 84.1%` |
 | 18. Part E, task 4: logging and metrics | `PYTHONPATH=. python scripts/partE_monitoring.py` (about 15 seconds on CPU) | last line: `FINAL: 200 predictions, 3 errors, flagged share 0.11; every log line has exactly the 7 fields` (the latencies above it change from run to run) |
 | 19. Part E, task 5: drift detection | `PYTHONPATH=. python mlops/drift.py` (a few seconds on CPU) | last line: `FINAL: PSI of 0.1 or more: unshifted test set: none; shifted copy: distance_km 4.8945 (significant drift), weather 0.2326 (significant drift)` |
+| 20. Part E, task 6: fairness | `PYTHONPATH=. python scripts/partE_fairness.py` (a few seconds on CPU) | last line: `FINAL: test set at threshold 0.13: demographic parity difference 0.0657, equal-opportunity difference 0.1964, selection ratio 0.6034 (below 0.80)` |
+| 21. Part E, task 6: privacy | `PYTHONPATH=. python scripts/partE_privacy.py` (a few seconds on CPU) | last line: `FINAL: 8 files, 38 columns or keys, all classified: 7 direct identifiers, 14 quasi-identifiers, 17 non-identifying` |
+| 22. Part E, task 6: human oversight | `PYTHONPATH=. python scripts/partE_oversight.py` (a few seconds on CPU) | last line: `FINAL: per 1,000 orders, if a message prevents half of the cancellations: training set (out of fold) 867.3 no action, 87.8 message, 44.9 call, INR 5,244; test set 869.1 no action, 78.2 message, 52.7 call, INR 4,948` |
+| 23. Part E, task 6: model cards | `PYTHONPATH=. python scripts/partE_model_cards.py` (a few seconds on CPU) | last line: `FINAL: test set: ETA RMSE 6.12 min, 91.5% at most 10 min off; cancellation PR-AUC 0.3467, recall 52.2%, precision 26.2% at threshold 0.13` |
 
 ### Part A outputs
 
@@ -254,6 +258,22 @@ and the latency table are in `docs/verification_log.md`.
 `data/train.csv`, and writes the tables of section 5 of `reports/partE_serving_and_responsible_ai.md`: for
 the test set, which shows no drift, and for a copy of it that was shifted on purpose (4 km longer trips,
 heavy rain in 25 percent of the orders), which shows significant drift in both inputs.
+
+### Part E, responsible AI outputs
+
+Four scripts write the tables of section 6 of `reports/partE_serving_and_responsible_ai.md` and of the model
+cards. Run `scripts/partB_cancel_risk.py` (step 3) first if `experiments/cancel_threshold_sweep.csv` is missing.
+
+- `scripts/partE_fairness.py`: how the cancellation flag treats the five cities, and three ways to reduce the
+  gap (decision D22). The rates are computed in `src/fairness.py`.
+- `scripts/partE_privacy.py`: every column of the eight generated data files as a direct identifier, a
+  quasi-identifier or non-identifying, and what an identifier in the prediction log would reveal (decision D23).
+  It stops if a column is not classified.
+- `scripts/partE_oversight.py`: which orders get no action, a message or a call from a support agent (decision
+  D24).
+- `scripts/partE_model_cards.py`: the tables of `docs/model_card_eta.md` and `docs/model_card_cancel_risk.md`.
+
+The decision records and a short risk register are in `docs/decisions.md`.
 
 ## Run the API
 

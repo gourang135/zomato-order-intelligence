@@ -1,7 +1,8 @@
 # Decisions
 
 Choices the brief left open: the options weighed, the evidence and the reason for each. Choices
-the brief itself fixes (for example median and mode imputation in Part A) are not listed here.
+the brief itself fixes (for example median and mode imputation in Part A) are not listed here. A short
+risk register is at the end.
 
 ## D1. Part A, Task 7: which columns count as candidates for "the three features most correlated with delivery_time_min"
 
@@ -695,3 +696,138 @@ For a cancellation flag it is p when the order is flagged and 1 - p when it is n
 model version it was measured for, and the API does not start with shares measured for another version,
 so a retraining must be followed by `scripts/partE_confidence.py`. The ETA itself does not change. The
 four possible values show the distance band of an order in the log.
+
+## D22. Part E, task 6: which mitigation to propose for the unequal cancellation flags
+
+**Context.** At the released threshold of 0.13, the cancellation model flags 16.6% of the test orders in
+Mumbai but 10.0% in Delhi. The selection ratio is 0.60, below the limit of 0.80. Which change do we propose?
+The released model stays as it is; this decision is a proposal for the next version.
+
+**Options considered.**
+
+| Option | Change |
+|---|---|
+| A | Train the model without city |
+| B | A threshold per city, so that the same share of orders is flagged in every city |
+| C | A threshold per city, so that the same share of cancellations is caught in every city |
+
+**Evidence.** `reports/partE_serving_and_responsible_ai.md`, section 6.1 (written by
+`scripts/partE_fairness.py`): out-of-fold predictions of the training set; the test set was not used to
+compare the options.
+
+| Option | Selection ratio | Equal-opportunity difference | Cancellations caught | Cost per 1,000 orders (INR) |
+|---|---|---|---|---|
+| Released model | 0.68 | 0.0939 | 50.6% | 5,369 |
+| A | 0.84 | 0.0317 | 49.7% | 5,438 |
+| B | 1.00 | 0.0314 | 49.4% | 5,487 |
+| C | 0.86 | 0.0046 | 50.8% | 5,492 |
+
+**Decision.** Option A: propose a cancellation model trained without city.
+
+**Reason.** I chose option A, training the model without city, because it raises the selection ratio
+from 0.68 to 0.84 on unseen training orders, above the 0.80 limit, and judges every order by the same
+rule. It costs INR 69 more per 1,000 orders and catches slightly fewer cancellations (49.7% against
+50.6%), and if one city really does cancel more, the model will no longer see it. I did not choose B
+because two orders with the same risk could be treated differently only because of their city, or C
+because it costs the most (INR 123 more) and its thresholds rest on few cancellations per city.
+
+**Consequence.** The released model, its threshold and the API do not change. If the proposal is adopted,
+the model is retrained without city, its threshold is chosen again with the Part B cost sweep, the release
+gates must pass, and the fairness table is measured again for the new model.
+
+## D23. Part E, task 6: does the prediction log store identifiers?
+
+**Context.** Every request to `/predict/eta` and `/predict/cancel-risk` writes one line to
+`logs/predictions.jsonl`. Should a line say which order or customer it was about, as a code
+(pseudonymised), or not at all?
+
+**Options considered.**
+
+| Option | What a log line holds about the order | What it needs |
+|---|---|---|
+| A | No identifier | Nothing: the log is already like this |
+| B | The order id as a keyed hash | The API accepts an order id; a secret key is stored and protected |
+| C | The order id and the customer id as keyed hashes | As B, and the API accepts a customer id |
+
+**Evidence.** `reports/partE_serving_and_responsible_ai.md`, section 6.2 (written by
+`scripts/partE_privacy.py`): a plain hash gives no protection, because trying every number below 1,000,000
+finds all 11,960 order ids, while the same attack on a keyed hash finds none; 86.1% of the orders are the
+only one in their minute.
+
+**Decision.** Option A: the prediction log stores no identifiers, not even pseudonymised.
+
+**Reason.** I chose option A: the prediction log stores no order or customer id. The brief's task 4 says
+the log must never hold personal data, and codes for ids (options B and C) are still personal data,
+because whoever has the secret key can find the person again. B and C would also need the API to accept
+an order id and a secret key to be kept safe, and C would link all of one customer's predictions. What
+we give up is looking up the prediction for one order, for example after a complaint, but we can still
+measure accuracy by running the saved model on finished orders in the order table. Even without ids, the
+log is not fully anonymous: 86.1% of orders are the only one in their minute, so someone with the order
+table could often match a log line to an order.
+
+**Consequence.** The log keeps its seven fields, and the API still refuses a request that contains an order
+or customer id. Because a line can often be matched by its time, the log is internal data and must not be
+shared as anonymous data. The support assistant's answers are not logged at all, so finding the customer who
+got a wrong answer would need a separate support record, which this project does not have.
+
+## D24. Part E, task 6: from which cancellation risk does a support agent call the customer
+
+**Context.** Flagged orders (risk 0.13 or more) get either a confirmation message or a call from a support
+agent. From which risk is it a call? The first edge, 0.13, is the cheapest threshold of the Part B cost sweep
+and is not part of this decision.
+
+**Options considered.**
+
+| Option | Call from a risk of |
+|---|---|
+| A | 0.20 |
+| B | 0.25 |
+| C | 0.33 |
+
+**Evidence.** `reports/partE_serving_and_responsible_ai.md`, section 6.3 (written by
+`scripts/partE_oversight.py`): the Part B cost sweep, out-of-fold predictions of the training set. The costs
+are INR per 1,000 orders. How many cancellations a message prevents is not known, so three values are tried.
+The same section shows how much more each option costs than the cheapest one, also if messages prevent no
+cancellation or all of them.
+
+| Option | Calls per 1,000 orders | Calls where the order was really cancelled | Cancellations that get a call | Cost if a message prevents a quarter | Cost if half | Cost if three quarters |
+|---|---|---|---|---|---|---|
+| A | 68.0 | 31.5% | 32.7% | 5,628 | 5,277 | 4,926 |
+| B | 44.9 | 38.4% | 26.4% | 5,721 | 5,244 | 4,767 |
+| C | 25.8 | 50.2% | 19.8% | 5,884 | 5,279 | 4,673 |
+
+**Decision.** Option B: a call from a risk of 0.25, a message from 0.13 to below 0.25.
+
+**Reason.** I chose option B, calling from a risk of 0.25, because it is the cheapest if a message
+prevents half of the cancellations (INR 5,244 per 1,000 orders), and we do not know how well messages
+really work. If a message prevents between a quarter and three quarters of cancellations, B costs at
+most INR 94 more than the best option, while A costs up to INR 252 more and C up to INR 256 more.
+Compared with A, B makes 23 fewer calls per 1,000 orders, and 38.4% of its calls go to orders that were
+really cancelled. What we give up is that only 26.4% of cancellations get a call, against 32.7% with A.
+I did not choose A or C because, in that same range, each is the most expensive option at one end of it.
+Outside that range, B can cost up to INR 223 more, so we should measure how well messages work and then
+check the call edge again.
+
+**Consequence.** Per 1,000 orders we expect 867.3 orders with no action, 87.8 messages and 44.9 calls. The API
+does not change: it returns the risk, and the policy is applied by the operations team. Once real messages have
+been sent, the share of cancellations they prevent must be measured, and the call edge chosen again with it.
+
+## Risk register
+
+What can still go wrong with the released system, as of 2026-12-15.
+
+- **Likelihood.** High: our own tests already show it. Medium: it can happen in normal use. Low: it needs an
+  unusual event.
+- **Impact.** High: customers lose money or privacy, or the service is wrong for many of them. Medium: some
+  customers are bothered, or the company loses money. Low: little damage.
+
+| # | Risk | Likelihood | Impact | What limits it today | Next step |
+|---|---|---|---|---|---|
+| R1 | The models fail on real orders, because all data are synthetic | High | High | The model cards say so | Run the models on real orders without showing the results, and compare them with what happened, before any customer sees them |
+| R2 | The support assistant gives wrong information, and we cannot find the customers who got it | High: 4 of the 8 answers graded by hand were poor (Part D, section 6.3) | High | It refuses questions that are far from every policy. Nothing checks whether an answer is true, and chats are not stored | Keep a support record of each chat (ticket, customer, question, answer, policies used) that only support staff can open and that is deleted after a fixed time; check a sample by hand every week |
+| R3 | The cancellation flag bothers some customers more than others: Mumbai, and cash on delivery | High: selection ratio of the cities 0.60; 33.6% of the cash orders are flagged | Medium | A flag leads only to a message or a call, never to a cancellation (D24) | Train without city (D22); measure the payment modes too at each release |
+| R4 | An attack text passes the input guard | High: 5 of 10 test attacks pass it, and 3 reach the model (D20) | Low | The assistant sees only public policies, and it cannot pay a refund or open an account | A better model for level 2 of the guard |
+| R5 | The inputs change after the release, and the predictions get worse | Medium | High | Drift check and retraining rule (Part E, section 5), release gates | Run the drift check every week by itself, with an alert |
+| R6 | The costs behind the threshold and the call edge are wrong, for example because messages do not work | Medium | Medium | The call edge was compared for five values of the message effect (D24) | Measure how many cancellations messages and calls really prevent, then choose both edges again |
+| R7 | Someone finds a customer in the order table or through the prediction log | Low | High | No identifier in the log, requests are never logged (D23) | Limit who can read both, and delete old log lines after a fixed time |
+| R8 | A model file is replaced by a wrong or harmful one (loading a pickle file can run code) | Low | High | The hash of the file is part of the version in every answer and log line; the API does not start if the confidence file belongs to another ETA model | Compare the hash with a list kept in another place before loading the file |
