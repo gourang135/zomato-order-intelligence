@@ -199,6 +199,6 @@ run, so one run shows every problem.
 The log `docs/verification_log.md` (2026-12-15, Part E task 3) holds this passing run and a deliberately
 failing one, in which the training column `items` is made constant.
 
-**Analysis (draft, to rewrite in your own words).** The 5 percent minimum for the minority class is
-configurable (`--min-minority-share`) and is relaxed for a naturally rare event, because such a target
-stays below 5 percent even when the data is correct, so a fixed minimum would block every release.
+**Analysis** The 5% minimum for the minority class can be changed with `--min-minority-share`, and for a
+naturally rare event we lower it, because such a target stays below 5% even when the data is correct, so
+a fixed 5% minimum would block every release.
