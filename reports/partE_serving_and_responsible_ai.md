@@ -370,8 +370,9 @@ weather as before.
 
 ### 5.4 The retraining rule
 
-**Analysis (draft, to rewrite in your own words).** We compare each week's orders with the training data,
-and when an input that a model uses has a PSI above 0.2 for two weeks in a row (for `promo_used`, whose PSI
-is always 0, a KS statistic above 0.1), we first rule out a data error and then retrain that model on recent
-orders. The retrained model replaces the old one only if it passes the release gates and makes smaller
-errors on the newest orders, and a PSI between 0.1 and 0.2 only puts the input on a watch list.
+**Analysis** Each week, we compare new orders with the training data, and if an input that a model uses
+has a PSI above 0.2 for two weeks in a row (for `promo_used`, a KS statistic above 0.1), we first check
+for a data error, such as metres sent as kilometres, which we fix instead of retraining, and only if
+there is none do we retrain that model on recent orders. The new model goes live only if it passes the
+release gates and makes smaller errors than the old one on the newest orders, and an input with a PSI
+between 0.1 and 0.2 only goes on a watch list.
