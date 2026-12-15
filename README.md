@@ -1,33 +1,52 @@
 # Zomato Order Intelligence Platform
 
-Delivery-time, cancellation-risk and support-assistant system: one reproducible repository covering
-data audit (Part A), predictive models (Part B), customer intelligence (Part C), an LLM support
-assistant (Part D) and a served, monitored, fairness-checked API (Part E).
+A food-delivery company wants to know three things about each order: when it will arrive, whether it will be
+cancelled, and whether anything about it is unusual. It also wants to know its customers, and to answer their
+questions automatically. This repository does all of that on synthetic data, from the raw files to a running
+API, on an ordinary computer without a graphics card.
 
-> Status: in progress. Part A (data foundation and statistical audit) and Part B (delivery-time
-> model, cancellation-risk classifier and its neural-network challenger) are done. Part C (customer
-> segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant:
-> triage, retrieval, grounded answers, guardrails, evaluation) is done. Part E (serving, MLOps,
-> monitoring and responsible AI) is in progress: tasks 1 (the API), 2 (packaging, Docker),
-> 3 (release gates), 4 (logging and metrics), 5 (drift detection) and 6 (responsible AI) are done.
+| Part | Question | Main result | Report |
+|---|---|---|---|
+| A. Data | Can the raw orders be trusted? | 12,400 raw rows become 11,960 clean orders, split into 80% training and 20% test | [Data audit](reports/partA_data_audit.md) |
+| B. Predictions | How long will an order take? | The estimate has an error (RMSE) of 6.12 minutes, 58.5% less than showing everyone the average time | [ETA model](reports/partB_eta_model.md) |
+| B. Predictions | Will an order be cancelled? | The model finds 52% of the cancellations and lowers their cost from INR 7,876 to 5,211 per 1,000 orders. A neural network was not better | [Cancellation risk](reports/partB_cancel_risk.md), [neural network](reports/partB_neural_challenger.md) |
+| C. Customers | Which customers, unusual orders and recommendations are there? | 3 customer groups; all 120 unusual orders found without a false alarm; restaurant ratings predicted with an error of 1.01 instead of 1.18 | [Customer intelligence](reports/partC_customer_intelligence.md) |
+| D. Assistant | Can a small local language model answer customers from 18 company policies? | The right policy is among the top 3 for 14 of 16 test questions, but the answers are often wrong: 4 of 8 graded by hand were poor | [Support assistant](reports/partD_support_assistant.md) |
+| E. Service | Can it run safely as a service? | An API with release gates, monitoring and drift checks. The cancellation flag does not treat the five cities alike, and a fix is proposed | [Serving and responsible AI](reports/partE_serving_and_responsible_ai.md) |
+
+All five Parts are done. The limits of the two prediction models are in their model cards
+([ETA](docs/model_card_eta.md), [cancellation risk](docs/model_card_cancel_risk.md)), and the open risks are at
+the end of [docs/decisions.md](docs/decisions.md).
+
+**Where to start:** to use the service, go to [Run the API](#run-the-api). To check the results, go to
+[Reproduce everything](#reproduce-everything).
+
+## Project layout
+
+```text
+app/          the API (main.py), its request rules (schemas.py), loading of the models (serving.py), and the
+              support assistant (support.py, rag.py, retrievers.py, index.py, llm.py, triage.py, judge.py)
+data/         the data generator, the data files it writes, the cleaned files of Part A, and test questions
+docs/         decisions.md (D1 to D24 and the risk register), two model cards, verification_log.md (the proof
+              that the commands were run)
+experiments/  the log of every ETA model run, and the cost of every cancellation threshold
+guardrails/   the checks on what goes into and comes out of the support assistant
+logs/         predictions.jsonl, written by the API while it runs (not committed)
+mlops/        release gates, prediction log and metrics, drift detection
+models/       the saved prediction models, the cancellation threshold and the ETA confidence values
+prompts/      the texts sent to the language model
+reports/      one or more reports per Part: tables written by the scripts, analysis written by hand
+scripts/      one script per task; each prints its result and writes its tables into a report
+src/          the shared code: cleaning, features, models, statistics, report tables
+tests/        api_checks.py, the checks of the API
+chroma_store/ the search index of the assistant (not committed; step 9 builds it)
+```
 
 ## Environment
 
-- Python 3.12 (conda environment `zomato`), CPU only, Windows 11.
-- Exact library versions are pinned in `requirements.txt`. Stack: the standard one (Windows 11,
-  Python 3.12, NumPy 2, the CPU build of PyTorch 2.15), not the Intel Mac combination.
-- Part D runs free, open-source models locally on CPU. Each is downloaded once from the Hugging Face
-  hub and then works offline. The language model (ticket triage, grounded answers, guardrail
-  classifier) is `Qwen/Qwen2.5-0.5B-Instruct`, about 1 GB, with its revision pinned in `app/llm.py`.
-  This machine runs it. The answer judge of task 6 is nevertheless the brief's deterministic
-  overlap-based stub (`stub_judge` in `app/judge.py`): tried on development answers, the model gave
-  no valid reply with the rubric, and with a simpler prompt it scored poor answers above good ones
-  (decision D18, report section 6.1). The sentence-embedding model (dense retrieval) is
-  `sentence-transformers/all-MiniLM-L6-v2`: 384 numbers per vector, about 90 MB, revision pinned in
-  `app/index.py`. The cross-encoder (re-ranking) is `cross-encoder/ms-marco-MiniLM-L6-v2`: about
-  90 MB, revision pinned in `app/retrievers.py`.
-- Models go into the Hugging Face cache. Set the environment variable `HF_HOME` to choose where (this
-  project used `D:\hf_cache`); otherwise it is `~/.cache/huggingface`.
+Python 3.12 on the CPU. The results were produced on Windows 11 with Python 3.12.16, NumPy 2 and the CPU build
+of PyTorch 2.15 (the standard stack, not the Intel Mac one). `requirements.txt` pins the exact version of every
+library.
 
 ```bash
 conda create -n zomato python=3.12 -y
@@ -35,10 +54,28 @@ conda activate zomato
 pip install -r requirements.txt
 ```
 
+### Free-path choices
+
+Everything is free and needs no account. No paid model API is used.
+
+| Dependency | What this project uses |
+|---|---|
+| Language model (ticket triage, answers, attack check) | The local model `Qwen/Qwen2.5-0.5B-Instruct`, about 1 GB, on the CPU; no stub |
+| Judge of the assistant's answers | The deterministic word-overlap **stub** (`stub_judge` in `app/judge.py`). The local model was tried first: it gave no valid reply with the rubric, and with a simpler prompt it scored poor answers above good ones (decision D18) |
+| Sentence-embedding model (dense search) | `sentence-transformers/all-MiniLM-L6-v2`, 384 numbers per text, about 90 MB; no TF-IDF stand-in |
+| Cross-encoder (re-ranking) | `cross-encoder/ms-marco-MiniLM-L6-v2`, about 90 MB |
+| Vector store | ChromaDB, on the local disk in `chroma_store/` |
+| Docker | Docker Desktop, free for personal use. The image was built and run |
+
+The three models are downloaded once from the Hugging Face hub and then work offline. The code pins the exact
+revision of each (`app/llm.py`, `app/index.py`, `app/retrievers.py`). They go into `~/.cache/huggingface`; to
+choose another folder, set the environment variable `HF_HOME`.
+
 ## Reproduce everything
 
-Run every command from the repository root. The table below lists each script in order, with the
-one-line result it prints. It gets a new row as each Part is finished.
+Run every command from the repository root, in this order. The commands are written for Bash (on Windows: Git
+Bash). In PowerShell, run `$env:PYTHONPATH = "."` once and leave out `PYTHONPATH=.` in each command. All steps
+together take about half an hour on a CPU.
 
 | Step | Command | Prints |
 |------|---------|--------|
@@ -277,29 +314,58 @@ The decision records and a short risk register are in `docs/decisions.md`.
 
 ## Run the API
 
-From the repository root, after `pip install -r requirements.txt` (and step 9, which builds the
-support assistant's `chroma_store/`):
+For an engineer who sees this repository for the first time. The data and the trained prediction models are
+committed, so nothing has to be trained first.
 
-```bash
-PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
+1. Get the code and install the libraries:
 
-Then open `http://localhost:8000/docs`, which lists every endpoint and lets you send a request. The
-two prediction models load in under a second; the support assistant's three models take a few
-seconds more. Without `chroma_store/` or the models, the API still starts and `/support/ask` answers
-every question with the refusal (`refused: true`); `/info` says why. For example:
+   ```bash
+   git clone https://github.com/gourang135/zomato-order-intelligence.git
+   cd zomato-order-intelligence
+   conda create -n zomato python=3.12 -y
+   conda activate zomato
+   pip install -r requirements.txt
+   ```
 
-```bash
-curl http://localhost:8000/health
-curl -X POST http://localhost:8000/predict/eta -H "Content-Type: application/json" \
-  -d '{"restaurant_id": 61, "order_ts": "2026-01-22 18:56:00", "city": "Hyderabad", "items": 3, "order_value_inr": 566.0, "distance_km": 3.63, "weather": "rain", "payment_mode": "card", "promo_used": 0}'
-curl -X POST http://localhost:8000/support/ask -H "Content-Type: application/json" \
-  -d '{"question": "Do gift cards expire?"}'
-```
+2. Build the search index of the support assistant. Skip this step if you only need the two predictions:
 
-`/predict/cancel-risk` takes the same body plus `rider_load` (orders the assigned rider already
-carries). The code: `app/main.py` (endpoints), `app/schemas.py` (request rules), `app/serving.py`
-(loading and checking the pipelines), `app/support.py` (the guard chain).
+   ```bash
+   PYTHONPATH=. python scripts/partD_build_index.py
+   ```
+
+3. Start the API. After step 2, the first start also downloads the assistant's models (about 1.1 GB), so it can
+   take several minutes. Later starts take a few seconds:
+
+   ```bash
+   PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8000
+   ```
+
+4. Open `http://localhost:8000/docs`, which lists every endpoint and lets you send a request. Or use a second
+   terminal:
+
+   ```bash
+   curl http://localhost:8000/health
+   curl -X POST http://localhost:8000/predict/eta -H "Content-Type: application/json" \
+     -d '{"restaurant_id": 61, "order_ts": "2026-01-22 18:56:00", "city": "Hyderabad", "items": 3, "order_value_inr": 566.0, "distance_km": 3.63, "weather": "rain", "payment_mode": "card", "promo_used": 0}'
+   curl -X POST http://localhost:8000/support/ask -H "Content-Type: application/json" \
+     -d '{"question": "Do gift cards expire?"}'
+   ```
+
+   `/health` returns `{"status":"ok"}`, and the estimate is 52.12 minutes. `/predict/cancel-risk` takes the same
+   body plus `rider_load`, the number of orders that the rider already carries.
+
+5. Before and after you change the code, run the checks (the first one needs step 2). Both must end with exit
+   status 0:
+
+   ```bash
+   PYTHONPATH=. python tests/api_checks.py
+   PYTHONPATH=. python mlops/pipeline_gates.py
+   ```
+
+Without `chroma_store/` or the assistant's models, the API still starts: both predictions work, and
+`/support/ask` refuses every question (`refused: true`); `/info` says why. The code is in `app/main.py`
+(endpoints), `app/schemas.py` (request rules), `app/serving.py` (loading and checking the models) and
+`app/support.py` (the guards of the assistant).
 
 ### Run the API in Docker
 
