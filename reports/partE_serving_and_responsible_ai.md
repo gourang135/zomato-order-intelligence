@@ -4,7 +4,8 @@ The models of Parts B and D wrapped in a service that behaves exactly like the o
 release gates, monitoring, drift detection and a review of the risks. Section 1.3 is produced by
 `scripts/partE_guard_chain.py`; the checks of section 1.4 are run by `tests/api_checks.py`;
 section 3 is produced by `mlops/pipeline_gates.py`, section 4.1 by
-`scripts/partE_confidence.py`, and the figures of section 4.3 by `scripts/partE_monitoring.py`.
+`scripts/partE_confidence.py`, the figures of section 4.3 by `scripts/partE_monitoring.py`, and
+section 5 by `mlops/drift.py`.
 
 > Each table is written by a script between hidden `BEGIN generated` and `END generated` markers. To
 > change a number, re-run the script rather than editing the table. Everything outside the markers is
@@ -292,3 +293,85 @@ bodies. The counters show 200 predictions and 3 errors, and the gauge shows that
 cancel-risk predictions were flagged. P50, P95 and P99, 20 sample log lines and the sentence on why the P99
 matters more than the average are in `docs/verification_log.md` (2026-12-15, Part E task 4). The latencies
 are kept there and not here because they change from run to run.
+
+## 5. Drift detection (task 5)
+
+### 5.1 How drift is measured
+
+Drift means that the orders the models receive no longer look like the orders they learned from.
+`mlops/drift.py` compares a data set with the reference, `data/train.csv`, one input at a time:
+
+- **KS test** (numeric inputs): the statistic is the largest gap between the two cumulative distributions;
+  the p-value says whether a gap this large could be chance.
+- **PSI** (numeric inputs and weather): the values are split into bins, and the share of the orders in each
+  bin is compared with the reference. Below 0.1 is no drift, 0.1 to 0.2 is monitor, above 0.2 is significant
+  drift.
+
+The edges of the 10 bins are quantiles of the reference. An input with few distinct values repeats some
+of them; each edge is kept once, so `items` has 6 bins, `rider_load` 5 and `promo_used` only 1. The first and
+the last bin are open, so a value larger than any in the reference is still counted. An empty bin gets a
+share of 0.0001. Missing numeric values are ignored; missing weather is a category of its own.
+
+With a single bin, the PSI of `promo_used` is always 0 and its flag always says "no drift", whatever
+happens to the column. Only its KS test can show a change.
+
+`prep_time_min` is not a model feature (D3 and D8), and `rider_load` is used only by the cancellation model,
+but both are monitored as inputs of the data.
+
+### 5.2 The unshifted test set
+
+<!-- BEGIN generated:drift_test -->
+| Input | Used by | Reference values | Current values | KS statistic | KS p-value | Bins | PSI | Flag |
+|---|---|---|---|---|---|---|---|---|
+| items | ETA and cancel-risk | 9,568 | 2,392 | 0.0080 | 0.9996 | 6 | 0.0007 | no drift |
+| order_value_inr | ETA and cancel-risk | 9,568 | 2,392 | 0.0133 | 0.8861 | 10 | 0.0017 | no drift |
+| distance_km | ETA and cancel-risk | 9,180 | 2,301 | 0.0142 | 0.8471 | 10 | 0.0031 | no drift |
+| prep_time_min | not a model feature | 9,282 | 2,318 | 0.0144 | 0.8324 | 10 | 0.0030 | no drift |
+| rider_load | cancel-risk | 9,287 | 2,314 | 0.0048 | 1.0000 | 5 | 0.0009 | no drift |
+| promo_used | ETA and cancel-risk | 9,568 | 2,392 | 0.0080 | 0.9996 | 1 | 0.0000 | no drift |
+| weather | ETA and cancel-risk | 9,568 | 2,392 | - | - | 4 categories | 0.0007 | no drift |
+<!-- END generated:drift_test -->
+
+Both sets were split at random from the same orders, so no drift is the expected result.
+
+### 5.3 The shifted copy
+
+To see whether the check reacts, a copy of the test set was shifted on purpose: every distance is 4 km
+longer, and orders of any other weather, missing included, were relabelled heavy rain at random (seed 42)
+until it made up 25 percent of the rows.
+
+<!-- BEGIN generated:drift_shifted -->
+| Input | Used by | Reference values | Current values | KS statistic | KS p-value | Bins | PSI | Flag |
+|---|---|---|---|---|---|---|---|---|
+| items | ETA and cancel-risk | 9,568 | 2,392 | 0.0080 | 0.9996 | 6 | 0.0007 | no drift |
+| order_value_inr | ETA and cancel-risk | 9,568 | 2,392 | 0.0133 | 0.8861 | 10 | 0.0017 | no drift |
+| distance_km | ETA and cancel-risk | 9,180 | 2,301 | 0.6178 | below 0.0001 | 10 | 4.8945 | significant drift |
+| prep_time_min | not a model feature | 9,282 | 2,318 | 0.0144 | 0.8324 | 10 | 0.0030 | no drift |
+| rider_load | cancel-risk | 9,287 | 2,314 | 0.0048 | 1.0000 | 5 | 0.0009 | no drift |
+| promo_used | ETA and cancel-risk | 9,568 | 2,392 | 0.0080 | 0.9996 | 1 | 0.0000 | no drift |
+| weather | ETA and cancel-risk | 9,568 | 2,392 | - | - | 4 categories | 0.2326 | significant drift |
+<!-- END generated:drift_shifted -->
+
+The orders per weather category:
+
+<!-- BEGIN generated:drift_weather -->
+| Weather | Training set | Test set | Shifted copy |
+|---|---|---|---|
+| clear | 6,566 (68.6%) | 1,670 (69.8%) | 1,353 (56.6%) |
+| rain | 2,053 (21.5%) | 492 (20.6%) | 400 (16.7%) |
+| heavy_rain | 756 (7.9%) | 184 (7.7%) | 598 (25.0%) |
+| missing | 193 (2.0%) | 46 (1.9%) | 41 (1.7%) |
+<!-- END generated:drift_weather -->
+
+The check finds both changes and flags nothing else. The PSI of `distance_km` is far above 0.2 because no
+trip is left in the bins of the shortest distances, and a bin that becomes empty adds a lot to the PSI.
+The weather is only just above 0.2: heavy rain grew about threefold, but most orders still have the same
+weather as before.
+
+### 5.4 The retraining rule
+
+**Analysis (draft, to rewrite in your own words).** We compare each week's orders with the training data,
+and when an input that a model uses has a PSI above 0.2 for two weeks in a row (for `promo_used`, whose PSI
+is always 0, a KS statistic above 0.1), we first rule out a data error and then retrain that model on recent
+orders. The retrained model replaces the old one only if it passes the release gates and makes smaller
+errors on the newest orders, and a PSI between 0.1 and 0.2 only puts the input on a watch list.

@@ -9,7 +9,7 @@ assistant (Part D) and a served, monitored, fairness-checked API (Part E).
 > segmentation, anomaly detection and restaurant recommendation) is done. Part D (support assistant:
 > triage, retrieval, grounded answers, guardrails, evaluation) is done. Part E (serving, MLOps,
 > monitoring and responsible AI) is in progress: tasks 1 (the API), 2 (packaging, Docker),
-> 3 (release gates) and 4 (logging and metrics) are done.
+> 3 (release gates), 4 (logging and metrics) and 5 (drift detection) are done.
 
 ## Environment
 
@@ -61,6 +61,7 @@ one-line result it prints. It gets a new row as each Part is finished.
 | 16. Part E, task 3: release gates | `PYTHONPATH=. python mlops/pipeline_gates.py --write-report` (a few seconds on CPU) | last line: `FINAL: all 3 gates passed, release allowed (exit status 0)` |
 | 17. Part E, task 4: confidence values | `PYTHONPATH=. python scripts/partE_confidence.py` (a few seconds on CPU) | last line: `FINAL: ETA within 10 min for 92.4% of 8,993 complete training orders (out of fold); by distance: under 2 km 95.3%, 2-5 km 93.1%, 5-10 km 90.0%, 10 km and over 84.1%` |
 | 18. Part E, task 4: logging and metrics | `PYTHONPATH=. python scripts/partE_monitoring.py` (about 15 seconds on CPU) | last line: `FINAL: 200 predictions, 3 errors, flagged share 0.11; every log line has exactly the 7 fields` (the latencies above it change from run to run) |
+| 19. Part E, task 5: drift detection | `PYTHONPATH=. python mlops/drift.py` (a few seconds on CPU) | last line: `FINAL: PSI of 0.1 or more: unshifted test set: none; shifted copy: distance_km 4.8945 (significant drift), weather 0.2326 (significant drift)` |
 
 ### Part A outputs
 
@@ -246,6 +247,13 @@ the metrics of `mlops/monitoring.py`: the counters (predictions, errors), the ga
 cancel-risk predictions that were flagged) and the latency percentiles. Every request to a prediction
 endpoint appends one JSON line to `logs/predictions.jsonl` (gitignored), never with its body. Sample lines
 and the latency table are in `docs/verification_log.md`.
+
+### Part E, drift detection outputs
+
+`mlops/drift.py` compares each of six numeric inputs (KS test and PSI) and the weather (PSI) with
+`data/train.csv`, and writes the tables of section 5 of `reports/partE_serving_and_responsible_ai.md`: for
+the test set, which shows no drift, and for a copy of it that was shifted on purpose (4 km longer trips,
+heavy rain in 25 percent of the orders), which shows significant drift in both inputs.
 
 ## Run the API
 
