@@ -289,7 +289,9 @@ image holds only the code, the prediction-model files, `data/restaurants.csv` an
 `data/help_center.json`. It holds neither `chroma_store/` nor the support assistant's models and never
 downloads them (`HF_HUB_OFFLINE=1`), so inside the container `/support/ask` answers every question with
 the refusal (`refused: true`); the prediction endpoints work fully. The first build took about 9 minutes
-and the image uses 3.24 GB of disk. The build and run evidence is in `docs/verification_log.md`.
+and the image uses 3.24 GB of disk; after a code change Docker reuses the installed libraries and the
+build takes about half a minute. The prediction log is deleted with the container; to keep it, add `-v
+<folder>:/app/logs` to `docker run`. The build and run evidence is in `docs/verification_log.md`.
 
 > **Never load a model file from an untrusted source.** A `.joblib` file is a pickle, and
 > loading it can run any code it contains. Load the files in `models/` only from this

@@ -1015,9 +1015,8 @@ Result:
 - **Latency of the 200 predictions: P50 15.52 ms, P95 17.51 ms, P99 18.74 ms** (mean 16.09 ms). The slowest
   request, 67.64 ms, was the first one after the start. The test client calls the app directly, so no
   network time is included.
-- **Why the P99 matters more than the average (draft, to rewrite in your own words):** the average hides
-  the slow requests (here the mean is 16 ms although one request took 68 ms), while the P99 shows how long
-  the unluckiest 1 percent of the customers wait at least.
+- **Why the P99 matters more than the average:** The average hides slow requests (here the mean is 16 ms,
+  but one request took 68 ms), while the P99 shows the wait that 1 in 100 customers reaches or goes past.
 - The latencies change from run to run: three earlier runs gave a P99 of 32.75, 32.23 and 20.04 ms, with
   means of 17.03, 17.27 and 17.01 ms. With 200 requests the P99 depends on the two or three slowest. The
   counts, the flagged share and the predictions were the same in every run.
@@ -1027,3 +1026,60 @@ Result:
   log. A line has no customer, restaurant or order identifier and no field of the request body.
 - `logs/predictions.jsonl` is gitignored (`git check-ignore` prints its name), so only the sample above is
   in the repository.
+
+## 2026-12-15: Part E task 4, Docker image rebuilt
+
+Since task 4 the API also needs `mlops/` and `models/eta_confidence.json`, so the `Dockerfile` copies both.
+The image was built again and run (Docker Desktop, engine 29.9.2). The build log is shortened to the steps
+that show what was reused:
+
+```text
+$ docker build --progress=plain -t zomato-api .
+#8 [ 3/12] COPY requirements.txt .
+#8 CACHED
+#9 [ 4/12] RUN pip install -r requirements.txt
+#9 CACHED
+#10 [ 5/12] COPY src/ src/
+#10 CACHED
+#11 [ 6/12] COPY app/ app/
+#11 DONE 0.9s
+[...]
+#13 [ 8/12] COPY mlops/ mlops/
+#13 DONE 1.3s
+[...]
+exit status: 0, seconds: 34
+```
+
+```text
+$ docker run -d --rm --name zomato-api-check -p 8000:8000 zomato-api
+(container started)
+
+$ curl http://localhost:8000/health
+{"status":"ok"}
+HTTP 200
+
+$ curl -X POST http://localhost:8000/predict/eta -H "Content-Type: application/json" -d '{"restaurant_id": 61, "order_ts": "2026-01-22 18:56:00", "city": "Hyderabad", "items": 3, "order_value_inr": 566.0, "distance_km": 3.63, "weather": "rain", "payment_mode": "card", "promo_used": 0}'
+{"eta_minutes":52.12467039337568,"model_version":"eta_pipeline@4592113fcc25"}
+HTTP 200
+
+$ curl -X POST http://localhost:8000/predict/cancel-risk -H "Content-Type: application/json" -d '{"restaurant_id": 61, "order_ts": "2026-01-22 18:56:00", "city": "Hyderabad", "items": 3, "order_value_inr": 566.0, "distance_km": 3.63, "weather": "rain", "payment_mode": "card", "promo_used": 0, "rider_load": 3}'
+{"cancel_probability":0.04367361098701945,"flag":false,"threshold":0.13,"model_version":"cancel_pipeline@9a8c7c6ff6e3"}
+HTTP 200
+
+$ docker exec zomato-api-check cat logs/predictions.jsonl
+{"timestamp": "2026-12-15T07:17:31.907+00:00", "endpoint": "/predict/eta", "model_version": "eta_pipeline@4592113fcc25", "status": 200, "prediction": 52.12, "confidence": 0.9311, "latency_ms": 185.49}
+{"timestamp": "2026-12-15T07:17:38.117+00:00", "endpoint": "/predict/cancel-risk", "model_version": "cancel_pipeline@9a8c7c6ff6e3", "status": 200, "prediction": 0, "confidence": 0.9563, "latency_ms": 17.53}
+
+$ docker stop zomato-api-check
+zomato-api-check
+```
+
+Result:
+
+- The build took 34 seconds instead of 515: `requirements.txt` did not change, so Docker reused the
+  installed libraries. This is why the `Dockerfile` installs them before it copies the code.
+- `/health` returned `{"status":"ok"}`, and `/predict/eta` gave the same value as before
+  (52.12467039337568).
+- The container, running as `appuser`, wrote one log line per prediction to `/app/logs/predictions.jsonl`.
+  `docker run --rm` deletes that file together with the container. In a second run with
+  `-v <folder>:/app/logs` the line was still in the folder after the container was gone.
