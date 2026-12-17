@@ -373,10 +373,13 @@ the gap matters more than the p-value.
 | Result | Do not reject H0 |
 <!-- END generated:test2 -->
 
-**Analysis** Decision: do not reject H0 at the 0.05 level (p = 0.5589). We found no evidence of a
-difference in delivery time between the five cities: the city averages are within 0.66 minutes of
-each other (53.51 to 54.17). A significant result would have meant that at least one city is slower
-or faster. Then the ETA would need a city adjustment, or that city would need an operational review.
+**Analysis** Decision: do not reject H0 at the 0.05 level (Kruskal-Wallis, p = 0.5589). We found no
+evidence of a difference in delivery time between the five cities: the city averages are within 0.66
+minutes of each other (53.51 to 54.17), about 40 seconds. For the business, this means the ETA does
+not need a separate adjustment for each city, and no city needs a review for slow delivery. To get
+better ETAs, Zomato should look at weather before city: rain adds 5.95 minutes, about 9 times the
+biggest city gap. A significant result would have meant that at least one city is slower or faster.
+Then the ETA would need a city adjustment, or that city would need an operational review.
 
 ### 8.4 Test 3: payment mode and cancellation
 
